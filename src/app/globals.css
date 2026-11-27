@@ -1,0 +1,88 @@
+@import "tailwindcss";
+
+@theme {
+  --color-brand-50: #eefbf4;
+  --color-brand-100: #d5f5e3;
+  --color-brand-500: #16a34a;
+  --color-brand-600: #15803d;
+  --color-brand-700: #166534;
+  --color-brand-900: #0b3b20;
+  --font-sans: var(--font-geist-sans), "Segoe UI", sans-serif;
+}
+
+body {
+  background: var(--color-brand-50);
+  color: #1c1917;
+  font-family: var(--font-sans);
+}
+
+.input {
+  width: 100%;
+  border-radius: 0.5rem;
+  border: 1px solid color-mix(in srgb, var(--color-brand-700) 25%, white);
+  background: white;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.875rem;
+  outline: none;
+}
+
+.input:focus {
+  border-color: var(--color-brand-600);
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  border-radius: 0.5rem;
+  background: var(--color-brand-600);
+  padding: 0.5rem 0.85rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: white;
+}
+
+.btn:hover {
+  background: var(--color-brand-700);
+}
+
+.btn:disabled {
+  opacity: 0.5;
+}
+
+.btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  border-radius: 0.5rem;
+  border: 1px solid color-mix(in srgb, var(--color-brand-700) 25%, white);
+  background: white;
+  padding: 0.45rem 0.75rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--color-brand-900);
+}
+
+.btn-ghost:hover {
+  background: var(--color-brand-50);
+}
+
+.card {
+  border-radius: 0.9rem;
+  border: 1px solid color-mix(in srgb, var(--color-brand-700) 12%, white);
+  background: white;
+  padding: 1rem;
+  box-shadow: 0 1px 2px rgb(11 59 32 / 0.04);
+}
+
+.label {
+  display: block;
+  margin-bottom: 0.25rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--color-brand-900) 70%, white);
+}
