@@ -100,10 +100,12 @@ Open http://localhost:3000 and sign in. Everything starts empty. Nothing is pre-
    docker compose exec n8n n8n import:workflow --separate --input=/workflows
    ```
 
+   The JSON files include an `id`. Importing again overwrites the workflow with that id instead of creating a second copy (a file with no `id` always creates a new one). `import:workflow` deactivates workflows by default, so publish the first two afterwards (in n8n 2, that is the Active/Publish control at the top right): `docker compose exec n8n n8n publish:workflow --id=TV2NDLYXUGIhXlfP` and `docker compose exec n8n n8n publish:workflow --id=SmlFb6iFTujEXHd2`.
+
    | File | What it does |
    |---|---|
    | `01-daily-news-brief.json` | 06:30 EAT daily. Reads Google News RSS for `"Edward Onyango" Kisumu`, `"Bob CEO" Kisumu`, `Kisumu Central`, plus Nation, The Standard, Kenyans.co.ke, Capital FM and KBC (those are kept only if they mention Kisumu or the candidate). De-duplicates, has the LLM write a one-line summary per item and a short brief, and posts to the console. |
-   | `02-buffer-push.json` | Every 10 minutes asks the console for **approved** posts and creates each in Buffer, on the channel and in the mode set on the console's Settings page, then tells the console it worked or failed. |
+   | `02-buffer-push.json` (`id` `SmlFb6iFTujEXHd2`) | Every 10 minutes asks the console for **approved** posts and creates each in Buffer as a Facebook **post** (`metadata.facebook.type: post`), on the channel and in the mode set on the console's Settings page, then tells the console it worked or failed. |
    | `03-buffer-list-channels.json` | One-off helper that lists your Buffer channels (read-only). Settings → Find in Buffer does the same if the console has `BUFFER_API_KEY`. |
 
 6. Open each workflow and press **Execute workflow** once to test. Switch the first two **Active** (toggle at the top right) so they run on schedule. If you change `n8n\.env`, run `docker compose up -d` again.
@@ -168,7 +170,7 @@ These are keyword and pattern checks. They catch the obvious breaches. **They do
 | `401 Invalid token` | `INGEST_TOKEN` differs between `.env.local` and `n8n\.env`, or you forgot to restart one of them. |
 | `503 Set INGEST_TOKEN` | `INGEST_TOKEN` is missing or under 16 characters in `.env.local`. Restart `npm run dev`. |
 | News feed stays empty | Run workflow 01 by hand. A quiet day produces nothing by design (no filler). |
-| An approved post never reaches Buffer | Workflow 02 must be Active. Check `BUFFER_API_KEY` in `n8n\.env` and the channel id in Settings. The post card shows the last Buffer error. After 3 failures it stops: press **Back to review**, approve again, or use Copy and post by hand. |
+| An approved post never reaches Buffer | Workflow 02 must be published/Active. Check `BUFFER_API_KEY` in `n8n\.env` and the channel id in Settings. The post card shows the last Buffer error. After 3 failures it stops: press **Back to review**, approve again, or use Copy and post by hand. If the error is `Facebook posts require a type (post, story, or reel)`, re-import `02-buffer-push.json` (it must include `metadata.facebook.type`) and publish workflow 02 again. |
 | "Import the candidate profile in Settings first" | Run step 1's import. |
 | "Assistant is unavailable right now" | Both Gemini and Groq failed or have no key. The server log (`[llm] …`) says why. Wait a minute (free-tier limits) and try again. |
 | "Find in Buffer" says no channels | Connect the Facebook Page in Buffer first (step 4). |
