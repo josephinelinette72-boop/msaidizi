@@ -1,6 +1,6 @@
 # Msaidizi
 
-Msaidizi is the campaign-operations and constituent-service agent for the Kisumu Central Campaign Console. The web console keeps cases, the content calendar, the WhatsApp and Facebook network, and the campaign profile in a local JSON store. When `XAI_API_KEY` is set, the Assistant and Content Studio call Grok (`grok-4.7`) through the xAI Responses API. The same records are available without a key through the CLI and the slash-command skills, which Grok Build and Claude Code both read.
+Msaidizi is the campaign-operations and outreach assistant for the Kisumu Central Campaign Console. The web console keeps the news brief, post drafts, volunteer share pack, comment flags, the content calendar and the campaign profile in a local JSON store. By default it calls Groq (`openai/gpt-oss-120b`); set `LLM_PROVIDER=xai` to use Grok instead. The same records are available through the CLI and the slash-command skills, which Grok Build and Claude Code both read.
 
 Design notes: [original build spec](docs/original-spec.md), [§9.3 Grok runtime replacement](docs/section-9.3-grok.md), [Msaidizi v2 agent design](docs/msaidizi-v2.md). Where those differ, v2 wins for the agent, and the Grok runtime replaces the Anthropic loop.
 
@@ -13,7 +13,7 @@ npm install
 cp .env.example .env.local
 ```
 
-Set `CONSOLE_PASSWORD` before you share the console. Pick the AI with `LLM_PROVIDER=xai` (Grok, `XAI_API_KEY`) or `LLM_PROVIDER=groq` (free tier, `GROQ_API_KEY`, `openai/gpt-oss-120b`). On Groq, web search and X search are off; the Assistant then uses the ingested news store (`search_news`) and says so. The rest of the console works without a key.
+Set `CONSOLE_PASSWORD` before you share the console. The default model provider is Groq (`LLM_PROVIDER=groq`, `openai/gpt-oss-120b`). Set `LLM_PROVIDER=xai` to use Grok instead. On Groq, web search and X search are off; the Assistant then uses the ingested news store (`search_news`) and says so. The rest of the console works without a model key. The UI never mentions keys; if the assistant cannot answer it says it is unavailable right now.
 
 Nothing is seeded: every page is empty until real data arrives. Load the candidate research with `npm run campaign -- import-profile` (see [docs/outreach-setup.md](docs/outreach-setup.md)). The spec's original `(sample)` seed records were removed on purpose.
 
@@ -29,12 +29,10 @@ Checks: `npm run check:outreach` (guardrails, importer, approval flow, n8n auth,
 
 | Route | What it is |
 |---|---|
-| `/` | Dashboard: open and resolved cases, groups, members, ward bars, what is coming up, best posts |
+| `/` | Dashboard: news, drafts in the approval queue, comments needing attention, what is coming up, best posts |
 | `/assistant` | Msaidizi chat. Modes, tool chips, and Confirm / Edit / Discard on proposals |
 | `/studio` | Content Studio pack, with Check before posting first. Save draft is a human click |
 | `/calendar` | Posts and events. A time is stored as EAT (`+03:00`). Posted items take reach numbers on blur |
-| `/cases` | Constituent cases. A name or phone requires the consent checkbox |
-| `/network` | Groups and pages by ward, including wards that still need an admin |
 | `/playbook` | The reach playbook |
 | `/news` | News brief: real articles from the n8n daily run (Google News RSS and Kenyan outlets), each with its source link. Add an article by hand |
 | `/drafts` | Post drafts for the official Facebook Page. Draft → Approved → Sent to Buffer. Every draft cites a source and needs a person's approval |
@@ -110,7 +108,7 @@ Prompts, including case text the model reads, are sent to xAI for inference. `st
 - Discarding a proposal is `POST /api/agent/discard`.
 - Function tools are sent with `strict: false` so optional filters can be omitted. Arguments are parsed again with zod before the tool runs.
 - The Studio cache key is the constant `studio`.
-- Forms on Cases, Calendar, Network and Settings write immediately, because a person submitted them. The agent cannot.
+- Forms on Calendar, Settings and the outreach pages write immediately, because a person submitted them. The agent cannot.
 - Saving a Studio piece is always a `draft`. Blocking flags have to be fixed before anyone marks it approved.
 
 ## Next steps (not built)

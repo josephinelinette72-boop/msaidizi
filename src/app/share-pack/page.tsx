@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import { CopyButton } from "@/components/copy-button";
-import { LlmBadge } from "@/components/llm-badge";
 import { sendJson, useJson } from "@/components/use-json";
 import { VOLUNTEER_RULES_TEXT } from "@/lib/outreach/volunteer-rules";
 import type { SharePack } from "@/lib/outreach/types";
@@ -40,7 +39,6 @@ export default function SharePackPage() {
         <p className="mt-1 text-sm text-stone-600">
           Ready-to-share posts and talking points for real supporters to share from their own accounts. This tool never likes, shares or comments for anyone. Each line cites a source and is labelled as campaign material.
         </p>
-        <LlmBadge />
       </header>
       <section className="card">
         <h2 className="text-sm font-semibold">Rules every volunteer gets</h2>

@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { LlmBadge } from "@/components/llm-badge";
 import { sendJson, useJson } from "@/components/use-json";
 import { eatStamp } from "@/lib/time";
 import type { NewsBrief, NewsItem } from "@/lib/outreach/types";
@@ -35,7 +34,6 @@ export default function NewsPage() {
         <p className="mt-1 text-sm text-stone-600">
           Real articles only. The daily n8n workflow reads Google News RSS and Kenyan outlets and posts them here with a short summary. Every item links to its source.
         </p>
-        <LlmBadge />
       </header>
       {error ? <p className="text-sm text-red-700">{error}</p> : null}
       {loading ? <p className="text-sm">Loading…</p> : null}

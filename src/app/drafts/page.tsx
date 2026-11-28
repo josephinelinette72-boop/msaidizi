@@ -2,7 +2,6 @@
 
 import { useState, type FormEvent } from "react";
 import { CopyButton } from "@/components/copy-button";
-import { LlmBadge } from "@/components/llm-badge";
 import { sendJson, useJson } from "@/components/use-json";
 import type { DraftStatus, OutreachDraft } from "@/lib/outreach/types";
 
@@ -87,7 +86,6 @@ export default function DraftsPage() {
         <p className="mt-1 text-sm text-stone-600">
           Facebook Page posts, English only. Every draft must cite a source, and nothing goes to Buffer until a person approves it here. Draft → Approved → Sent to Buffer.
         </p>
-        <LlmBadge />
       </header>
       {message ? <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-800">{message}</p> : null}
 

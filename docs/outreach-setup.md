@@ -40,7 +40,7 @@ Fill in `.env.local`:
 
 | Variable | Value |
 |---|---|
-| `LLM_PROVIDER` | `groq` (free) or `xai` |
+| `LLM_PROVIDER` | `groq` (default, free) or `xai` |
 | `GROQ_API_KEY` | your Groq key (when `LLM_PROVIDER=groq`) |
 | `XAI_API_KEY` | only if `LLM_PROVIDER=xai` |
 | `CONSOLE_PASSWORD` | a password for the console |
@@ -113,7 +113,7 @@ To change the queries or feeds, open workflow 01 → node **Build feed list**. T
 2. Put it in `.env.local` as `GROQ_API_KEY` and in `n8n\.env` as `LLM_API_KEY`.
 3. Free-tier limits are low and can change. If the news run hits a limit, it posts the items without summaries and tries again the next day. Do not paste constituents' personal details into any AI tool.
 
-Switching provider later is one line: `LLM_PROVIDER=xai` or `groq`. **On Groq, web search and X search are off** (they are Grok-only). The Assistant then tells you so and uses the console's ingested news ("search_news") instead. The drafts, share pack and comment flagging work the same on both.
+The default is `LLM_PROVIDER=groq`. Switching later is one line: `xai` or `groq`. **On Groq, web search and X search are off** (they are Grok-only). The Assistant then tells you so and uses the console's ingested news ("search_news") instead. The drafts, share pack and comment flagging work the same on both.
 
 ## 4. Buffer (free)
 

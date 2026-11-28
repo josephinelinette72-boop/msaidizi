@@ -2,7 +2,6 @@
 
 import { useState, type FormEvent } from "react";
 import { CopyButton } from "@/components/copy-button";
-import { LlmBadge } from "@/components/llm-badge";
 import { sendJson, useJson } from "@/components/use-json";
 import type { CommentFlag, FlagCategory } from "@/lib/outreach/types";
 
@@ -59,7 +58,6 @@ export default function CommentsPage() {
         <p className="mt-1 text-sm text-stone-600">
           Copy comments from the Page into the box below. The AI sorts them into questions, rumours and complaints and suggests a calm reply. A person sends every reply. Nothing is read from Facebook automatically and nothing is posted from here.
         </p>
-        <LlmBadge />
       </header>
       <form onSubmit={analyse} className="card space-y-3">
         <label className="block">

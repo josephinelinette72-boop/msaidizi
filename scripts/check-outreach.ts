@@ -151,7 +151,17 @@ async function main() {
   process.env.LLM_PROVIDER = "nope";
   ok("an invalid provider is reported, not guessed", llmStatus().error !== null);
   delete process.env.LLM_PROVIDER;
-  ok("default provider is xai", llmStatus().provider === "xai");
+  ok("default provider is groq", llmStatus().provider === "groq");
+
+  const { UNAVAILABLE_MESSAGE, llmFailureResponse, unavailableResponse } = await import("../src/lib/errors");
+  ok("public unavailable message does not mention keys", !/api key|GROQ|XAI|\.env/i.test(UNAVAILABLE_MESSAGE));
+  const missing = unavailableResponse("test");
+  const missingBody = (await missing.json()) as { error: string };
+  ok("unavailable response is the public message", missingBody.error === UNAVAILABLE_MESSAGE);
+  const failed = llmFailureResponse("test", new Error("API key missing or invalid (set GROQ_API_KEY)"));
+  const failedBody = (await failed.json()) as { error: string };
+  ok("provider failures are rewritten for the client", failedBody.error === UNAVAILABLE_MESSAGE && !/GROQ|API key/i.test(failedBody.error));
+
 
   console.log(failures ? `\n${failures} check(s) failed` : "\nAll outreach checks passed");
   process.exit(failures ? 1 : 0);

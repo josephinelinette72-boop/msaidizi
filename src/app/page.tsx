@@ -4,7 +4,7 @@ import Link from "next/link";
 import { listDrafts, listFlags, listNews } from "@/lib/outreach/store";
 import { getProfile, list } from "@/lib/store";
 import { eatStamp } from "@/lib/time";
-import { WARDS, engagementScore } from "@/lib/types";
+import { engagementScore } from "@/lib/types";
 
 export default function Page() {
   return (
@@ -36,37 +36,12 @@ async function Dashboard() {
         )}
       </header>
       <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <Stat label="Open cases" value={data.open} />
-        <Stat label="Resolved cases" value={data.resolved} />
-        <Stat label="Groups and pages" value={data.channels} />
-        <Stat label="Members reached" value={data.members} />
-      </section>
-      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Link href="/news"><Stat label="News items" value={data.news} /></Link>
         <Link href="/drafts"><Stat label="Drafts awaiting approval" value={data.awaitingApproval} /></Link>
         <Link href="/drafts"><Stat label="Approved, not yet in Buffer" value={data.approved} /></Link>
         <Link href="/comments"><Stat label="Comments needing attention" value={data.flags} /></Link>
       </section>
       <div className="grid gap-4 lg:grid-cols-2">
-        <section className="card">
-          <h2 className="text-lg font-semibold">Open cases by ward</h2>
-          <ul className="mt-4 space-y-3">
-            {data.byWard.map((row) => (
-              <li key={row.ward}>
-                <div className="mb-1 flex justify-between text-sm">
-                  <span>{row.ward}</span>
-                  <span className="font-semibold">{row.count}</span>
-                </div>
-                <div className="h-2 rounded-full bg-brand-50">
-                  <div
-                    className="h-2 rounded-full bg-brand-600"
-                    style={{ width: `${Math.round((row.count / data.max) * 100)}%` }}
-                  />
-                </div>
-              </li>
-            ))}
-          </ul>
-        </section>
         <section className="card">
           <h2 className="text-lg font-semibold">Coming up</h2>
           {data.coming.length === 0 ? (
@@ -117,21 +92,14 @@ function Stat({ label, value }: { label: string; value: number }) {
 
 async function loadDashboard() {
   const now = Date.now();
-  const [profile, cases, channels, posts, events, news, drafts, flags] = await Promise.all([
+  const [profile, posts, events, news, drafts, flags] = await Promise.all([
     getProfile(),
-    list("cases"),
-    list("channels"),
     list("posts"),
     list("events"),
     listNews(),
     listDrafts(),
     listFlags(),
   ]);
-  const openCases = cases.filter((item) => item.status !== "resolved");
-  const byWard = WARDS.map((ward) => ({
-    ward,
-    count: openCases.filter((item) => item.ward === ward).length,
-  }));
   const coming = [
     ...events
       .filter((event) => Date.parse(event.startsAt) >= now)
@@ -165,12 +133,6 @@ async function loadDashboard() {
     awaitingApproval: drafts.filter((draft) => draft.status === "draft").length,
     approved: drafts.filter((draft) => draft.status === "approved").length,
     flags: flags.filter((flag) => flag.flagged && flag.status === "open").length,
-    open: openCases.length,
-    resolved: cases.filter((item) => item.status === "resolved").length,
-    channels: channels.length,
-    members: channels.reduce((sum, channel) => sum + (channel.members ?? 0), 0),
-    byWard,
-    max: Math.max(1, ...byWard.map((row) => row.count)),
     coming,
     best,
   };

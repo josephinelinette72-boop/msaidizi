@@ -2,7 +2,7 @@ import { connection } from "next/server";
 import { z } from "zod";
 import { runAgent } from "@/lib/agent/run";
 import { hasApiKey } from "@/lib/agent/client";
-import { describeError, missingKeyMessage } from "@/lib/errors";
+import { llmFailureResponse, unavailableResponse } from "@/lib/errors";
 import { formatIssues } from "@/lib/schemas";
 import { AGENT_MODES } from "@/lib/types";
 
@@ -19,9 +19,9 @@ const bodySchema = z.object({
 export async function POST(request: Request) {
   await connection();
   try {
-    if (!hasApiKey()) return Response.json({ error: missingKeyMessage() }, { status: 503 });
+    if (!hasApiKey()) return unavailableResponse("agent");
   } catch (error) {
-    return Response.json({ error: describeError(error) }, { status: 503 });
+    return llmFailureResponse("agent", error, 503);
   }
   const body = await request.json().catch(() => null);
   const parsed = bodySchema.safeParse(body);
@@ -29,6 +29,6 @@ export async function POST(request: Request) {
   try {
     return Response.json(await runAgent(parsed.data));
   } catch (error) {
-    return Response.json({ error: describeError(error) }, { status: 502 });
+    return llmFailureResponse("agent", error);
   }
 }

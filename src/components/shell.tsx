@@ -13,8 +13,6 @@ const LINKS = [
   ["/share-pack", "Volunteer share pack"],
   ["/comments", "Comments & rumours"],
   ["/calendar", "Calendar & Events"],
-  ["/cases", "Cases"],
-  ["/network", "Groups & Pages"],
   ["/playbook", "Reach Playbook"],
   ["/settings", "Campaign Profile"],
 ];

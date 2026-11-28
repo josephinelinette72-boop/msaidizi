@@ -1,7 +1,7 @@
 import { connection } from "next/server";
 import { runStudio, studioRequestSchema } from "@/lib/agent/studio";
 import { hasApiKey } from "@/lib/agent/client";
-import { describeError, missingKeyMessage } from "@/lib/errors";
+import { llmFailureResponse, unavailableResponse } from "@/lib/errors";
 import { formatIssues } from "@/lib/schemas";
 
 export const maxDuration = 300;
@@ -9,9 +9,9 @@ export const maxDuration = 300;
 export async function POST(request: Request) {
   await connection();
   try {
-    if (!hasApiKey()) return Response.json({ error: missingKeyMessage() }, { status: 503 });
+    if (!hasApiKey()) return unavailableResponse("studio");
   } catch (error) {
-    return Response.json({ error: describeError(error) }, { status: 503 });
+    return llmFailureResponse("studio", error, 503);
   }
   const body = await request.json().catch(() => null);
   const parsed = studioRequestSchema.safeParse(body);
@@ -19,6 +19,6 @@ export async function POST(request: Request) {
   try {
     return Response.json(await runStudio(parsed.data));
   } catch (error) {
-    return Response.json({ error: describeError(error) }, { status: 502 });
+    return llmFailureResponse("studio", error);
   }
 }

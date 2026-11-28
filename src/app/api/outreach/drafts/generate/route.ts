@@ -1,7 +1,7 @@
 import { connection } from "next/server";
 import { z } from "zod";
 import { hasApiKey } from "@/lib/agent/client";
-import { describeError, missingKeyMessage } from "@/lib/errors";
+import { llmFailureResponse, unavailableResponse } from "@/lib/errors";
 import { generateDraft } from "@/lib/outreach/generate";
 import { fail, readBody } from "@/lib/outreach/http";
 
@@ -14,9 +14,9 @@ export async function POST(request: Request) {
   const parsed = bodySchema.safeParse(await readBody(request));
   if (!parsed.success) return fail(parsed.error);
   try {
-    if (!hasApiKey()) return Response.json({ error: missingKeyMessage() }, { status: 503 });
+    if (!hasApiKey()) return unavailableResponse("drafts/generate");
     return Response.json(await generateDraft(parsed.data), { status: 201 });
   } catch (error) {
-    return fail(new Error(describeError(error)), 502);
+    return llmFailureResponse("drafts/generate", error);
   }
 }

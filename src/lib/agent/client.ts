@@ -32,7 +32,7 @@ const PROVIDERS: Record<Provider, ProviderConfig> = {
 };
 
 export function provider(): Provider {
-  const value = (process.env.LLM_PROVIDER ?? "xai").trim().toLowerCase();
+  const value = (process.env.LLM_PROVIDER ?? "groq").trim().toLowerCase();
   if (value === "xai" || value === "groq") return value;
   throw new Error(`LLM_PROVIDER must be "xai" or "groq" (got "${value}").`);
 }
