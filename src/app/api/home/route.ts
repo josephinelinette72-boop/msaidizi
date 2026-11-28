@@ -13,7 +13,7 @@ export async function GET() {
     alias: profile.alias ?? null,
     factCount: profile.facts?.length ?? 0,
     assistantReady: llmAvailable(),
-    posting: { mode: settings.postingMode, channelSet: Boolean(settings.bufferChannelId), postTime: settings.postTime },
+    posting: { mode: settings.postingMode, channelSet: Boolean(settings.bufferChannelId), morningTime: settings.morningTime, eveningTime: settings.eveningTime },
     brief: briefs[0] ?? null,
     news: news.slice(0, 80),
     days: planDays(),

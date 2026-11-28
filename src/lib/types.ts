@@ -56,8 +56,9 @@ export interface ConsoleSettings {
   bufferChannelId: string;
   /** draft: lands in Buffer as a draft for a final look. schedule: Buffer posts it on the planned day. */
   postingMode: PostingMode;
-  /** Local time (EAT, HH:MM) used when a planned post is scheduled. */
-  postTime: string;
+  /** Local times (EAT, HH:MM) for the two daily slots. */
+  morningTime: string;
+  eveningTime: string;
 }
 
 export interface CheckResult {

@@ -3,7 +3,7 @@
 The Kisumu Central campaign console. One screen does the job:
 
 - **News feed.** Real articles pulled every morning by n8n (Google News RSS and Kenyan outlets), plus any you add by hand. Press **Draft post** on an item and the assistant writes a Facebook post that responds to it.
-- **Weekly plan.** Press **Plan the week** and the assistant proposes one post per day for the next seven days, grounded in the news feed and the imported research facts. Each post cites its sources.
+- **Weekly plan.** Press **Plan the week** and the assistant proposes two posts a day (morning and evening) for the next seven days, 14 in all, grounded in the news feed and the imported research facts. Each post cites its sources. **Fill open slots** only fills the ones still empty.
 - **One approval queue.** Every post, from the news or the plan, waits in the same queue: **To review → Approved → In Buffer** (or **Rejected**). Approve, edit or reject inline. Approved posts go to the official Facebook Page through Buffer, as a Buffer draft or scheduled for their planned day.
 
 **Settings** has the candidate research import (with the facts view), the Buffer channel id and the posting mode. That is the whole app, behind a password.

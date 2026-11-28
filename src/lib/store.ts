@@ -17,7 +17,7 @@ const EMPTY_PROFILE: CampaignProfile = {
   verifiedFacts: [],
 };
 
-export const DEFAULT_SETTINGS: ConsoleSettings = { bufferChannelId: "", postingMode: "draft", postTime: "18:00" };
+export const DEFAULT_SETTINGS: ConsoleSettings = { bufferChannelId: "", postingMode: "draft", morningTime: "08:00", eveningTime: "18:00" };
 
 export async function writeJson(fileName: string, data: unknown) {
   await mkdir(DATA_DIR, { recursive: true });
@@ -52,18 +52,24 @@ export async function saveProfile(profile: CampaignProfile): Promise<CampaignPro
   return profile;
 }
 
-export async function getSettings(): Promise<ConsoleSettings> {
-  const stored = await readJson<Partial<ConsoleSettings>>("settings.json", {});
+/** Reads settings.json, including the older single `postTime` field (used as the evening time). */
+export function normalizeSettings(stored: Partial<ConsoleSettings> & { postTime?: string } = {}): ConsoleSettings {
   return {
     bufferChannelId: stored.bufferChannelId ?? DEFAULT_SETTINGS.bufferChannelId,
     postingMode: stored.postingMode ?? DEFAULT_SETTINGS.postingMode,
-    postTime: stored.postTime ?? DEFAULT_SETTINGS.postTime,
+    morningTime: stored.morningTime ?? DEFAULT_SETTINGS.morningTime,
+    eveningTime: stored.eveningTime ?? stored.postTime ?? DEFAULT_SETTINGS.eveningTime,
   };
+}
+
+export async function getSettings(): Promise<ConsoleSettings> {
+  return normalizeSettings(await readJson<Partial<ConsoleSettings> & { postTime?: string }>("settings.json", {}));
 }
 
 export async function saveSettings(patch: Partial<ConsoleSettings>): Promise<ConsoleSettings> {
   return withLock(async () => {
     const next = { ...(await getSettings()), ...patch };
+    if (next.morningTime >= next.eveningTime) throw new Error("The morning post time must be earlier than the evening post time.");
     await writeJson("settings.json", next);
     return next;
   });

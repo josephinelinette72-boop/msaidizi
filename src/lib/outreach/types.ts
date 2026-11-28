@@ -1,7 +1,9 @@
 export const POST_STATUSES = ["pending", "approved", "sent", "rejected"] as const;
+export const PLAN_SLOTS = ["morning", "evening"] as const;
 export const RELEVANCE = ["candidate", "constituency", "issue", "other"] as const;
 
 export type PostStatus = (typeof POST_STATUSES)[number];
+export type PlanSlot = (typeof PLAN_SLOTS)[number];
 export type Relevance = (typeof RELEVANCE)[number];
 
 export interface NewsItem {
@@ -38,6 +40,8 @@ export interface QueuePost {
   newsItemId?: string;
   /** EAT date (YYYY-MM-DD) the post is planned for. Plan posts always have one. */
   plannedFor?: string;
+  /** Morning or evening slot on that day. Plan posts always have one. Missing on older posts is treated as evening. */
+  slot?: PlanSlot;
   title: string;
   body: string;
   sourceUrls: string[];

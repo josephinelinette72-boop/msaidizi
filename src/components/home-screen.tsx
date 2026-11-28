@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import { CopyButton } from "@/components/copy-button";
 import { formatDay, formatWhen, hostOf } from "@/components/format";
 import { sendJson, useJson } from "@/components/use-json";
+import { PLAN_SLOTS, SLOT_LABEL, slotKey, slotOf, type PlanSlot } from "@/lib/outreach/slots";
 import type { NewsBrief, NewsItem, PostStatus, QueuePost } from "@/lib/outreach/types";
 
 interface Checked extends QueuePost {
@@ -17,7 +18,7 @@ interface HomeData {
   alias: string | null;
   factCount: number;
   assistantReady: boolean;
-  posting: { mode: "draft" | "schedule"; channelSet: boolean; postTime: string };
+  posting: { mode: "draft" | "schedule"; channelSet: boolean; morningTime: string; eveningTime: string };
   brief: NewsBrief | null;
   news: NewsItem[];
   days: string[];
@@ -59,11 +60,12 @@ export function HomeScreen() {
     }
   }
 
-  const byDay = useMemo(() => {
+  const bySlot = useMemo(() => {
     const map = new Map<string, Checked>();
     for (const post of data?.posts ?? []) {
       if (post.origin !== "plan" || !post.plannedFor || post.status === "rejected") continue;
-      if (!map.has(post.plannedFor)) map.set(post.plannedFor, post);
+      const key = slotKey(post.plannedFor, slotOf(post));
+      if (!map.has(key)) map.set(key, post);
     }
     return map;
   }, [data]);
@@ -72,11 +74,11 @@ export function HomeScreen() {
   if (!data) return <p className="text-sm text-red-700">{error || "Could not load."}</p>;
 
   const ready = Boolean(data.candidateName);
-  const openDays = data.days.filter((day) => !byDay.has(day)).length;
+  const openSlots = data.days.flatMap((day) => PLAN_SLOTS.filter((slot) => !bySlot.has(slotKey(day, slot)))).length;
   const counts = Object.fromEntries(TABS.map((t) => [t.status, data.posts.filter((p) => p.status === t.status).length])) as Record<PostStatus, number>;
   const shown = data.posts
     .filter((post) => post.status === tab)
-    .sort((a, b) => (a.plannedFor ?? "9999").localeCompare(b.plannedFor ?? "9999") || b.createdAt.localeCompare(a.createdAt));
+    .sort((a, b) => (a.plannedFor ?? "9999").localeCompare(b.plannedFor ?? "9999") || slotOf(a).localeCompare(slotOf(b)) || b.createdAt.localeCompare(a.createdAt));
   const draftedFrom = new Map(data.posts.filter((p) => p.newsItemId && p.status !== "rejected").map((p) => [p.newsItemId!, p]));
 
   async function planWeek() {
@@ -103,7 +105,7 @@ export function HomeScreen() {
           <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-stone-500">
             <span>Official Facebook Page via Buffer</span>
             <span className="size-1 rounded-full bg-stone-300" />
-            <span>{data.posting.mode === "schedule" ? `Scheduled for each day at ${data.posting.postTime} EAT` : "Sent to Buffer as drafts"}</span>
+            <span>{data.posting.mode === "schedule" ? `Scheduled twice a day, at ${data.posting.morningTime} and ${data.posting.eveningTime} EAT` : "Sent to Buffer as drafts"}</span>
             {!data.posting.channelSet ? (
               <Link href="/settings" className="font-medium text-amber-700 hover:underline">
                 Buffer channel not set
@@ -111,8 +113,8 @@ export function HomeScreen() {
             ) : null}
           </p>
         </div>
-        <button type="button" className="btn" onClick={planWeek} disabled={!ready || planning || !openDays}>
-          {planning ? "Planning the week…" : openDays === 7 ? "Plan the week" : openDays ? `Fill ${openDays} open day${openDays === 1 ? "" : "s"}` : "Week is planned"}
+        <button type="button" className="btn" onClick={planWeek} disabled={!ready || planning || !openSlots}>
+          {planning ? "Planning the week…" : openSlots === 14 ? "Plan the week" : openSlots ? `Fill ${openSlots} open slot${openSlots === 1 ? "" : "s"}` : "Week is planned"}
         </button>
       </div>
 
@@ -140,27 +142,32 @@ export function HomeScreen() {
       ) : null}
 
       <section aria-label="Week plan" className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
-        {data.days.map((day) => {
-          const post = byDay.get(day);
-          return (
-            <button
-              key={day}
-              type="button"
-              onClick={() => (post ? openPost(post) : undefined)}
-              className={`group flex min-h-28 flex-col rounded-xl border bg-white p-3 text-left transition ${post ? "border-stone-200 hover:border-brand-500 hover:shadow-sm" : "cursor-default border-dashed border-stone-200"}`}
-            >
-              <span className="text-xs font-semibold uppercase tracking-wide text-stone-500">{formatDay(day)}</span>
-              {post ? (
-                <>
-                  <span className="mt-1.5 line-clamp-3 text-sm font-medium leading-snug text-stone-800">{post.title}</span>
-                  <span className={`mt-auto inline-flex w-fit rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ${STATUS_STYLE[post.status]}`}>{STATUS_LABEL[post.status]}</span>
-                </>
-              ) : (
-                <span className="mt-1.5 text-sm text-stone-400">Open</span>
-              )}
-            </button>
-          );
-        })}
+        {data.days.map((day) => (
+          <div key={day} className="flex flex-col gap-1.5">
+            <span className="px-0.5 text-xs font-semibold uppercase tracking-wide text-stone-500">{formatDay(day)}</span>
+            {PLAN_SLOTS.map((slot) => {
+              const post = bySlot.get(slotKey(day, slot));
+              return (
+                <button
+                  key={slot}
+                  type="button"
+                  onClick={() => (post ? openPost(post) : undefined)}
+                  className={`flex min-h-[5.5rem] flex-col rounded-xl border bg-white p-2.5 text-left transition ${post ? "border-stone-200 hover:border-brand-500 hover:shadow-sm" : "cursor-default border-dashed border-stone-200"}`}
+                >
+                  <span className="text-[11px] font-semibold uppercase tracking-wide text-stone-400">{SLOT_LABEL[slot]}</span>
+                  {post ? (
+                    <>
+                      <span className="mt-1 line-clamp-2 text-sm font-medium leading-snug text-stone-800">{post.title}</span>
+                      <span className={`mt-auto inline-flex w-fit rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ${STATUS_STYLE[post.status]}`}>{STATUS_LABEL[post.status]}</span>
+                    </>
+                  ) : (
+                    <span className="mt-1 text-sm text-stone-400">Open</span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        ))}
       </section>
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
@@ -304,26 +311,27 @@ function PostCard({ post, days, highlight, run }: { post: Checked; days: string[
   const [editing, setEditing] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [checked, setChecked] = useState(false);
-  const [draft, setDraft] = useState({ title: post.title, body: post.body, plannedFor: post.plannedFor ?? "" });
+  const [draft, setDraft] = useState({ title: post.title, body: post.body, plannedFor: post.plannedFor ?? "", slot: slotOf(post) });
 
   const act = (action: string, extra: Record<string, unknown> = {}, ok?: string) =>
     run(() => sendJson(`/api/posts/${post.id}/action`, "POST", { action, ...extra }), ok);
 
   async function save() {
     const result = await run(
-      () => sendJson(`/api/posts/${post.id}`, "PATCH", { title: draft.title, body: draft.body, ...(post.origin === "plan" ? { plannedFor: draft.plannedFor || null } : {}) }),
+      () => sendJson(`/api/posts/${post.id}`, "PATCH", { title: draft.title, body: draft.body, ...(post.origin === "plan" ? { plannedFor: draft.plannedFor || null, slot: draft.slot } : {}) }),
       "Saved.",
     );
     if (result) setEditing(false);
   }
 
   const dayChoices = post.plannedFor && !days.includes(post.plannedFor) ? [post.plannedFor, ...days] : days;
+  const slotValue = (day: string, slot: PlanSlot) => `${day}:${slot}`;
 
   return (
     <article id={`post-${post.id}`} className={`card space-y-3 transition ${highlight ? "ring-2 ring-brand-500" : ""}`}>
       <header className="flex flex-wrap items-center gap-2 text-xs">
         <span className="rounded-full bg-stone-100 px-2 py-0.5 font-semibold text-stone-600">
-          {post.origin === "plan" && post.plannedFor ? `Week plan · ${formatDay(post.plannedFor)}` : "From news"}
+          {post.origin === "plan" && post.plannedFor ? `Week plan · ${formatDay(post.plannedFor)}, ${slotOf(post)}` : "From news"}
         </span>
         <span className={`rounded-full px-2 py-0.5 font-semibold ring-1 ${STATUS_STYLE[post.status]}`}>{STATUS_LABEL[post.status]}</span>
         <span className="ml-auto text-stone-400">{formatWhen(post.updatedAt)}</span>
@@ -334,12 +342,21 @@ function PostCard({ post, days, highlight, run }: { post: Checked; days: string[
           <input className="input font-medium" value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} />
           <textarea className="input min-h-40 leading-relaxed" value={draft.body} onChange={(e) => setDraft({ ...draft, body: e.target.value })} />
           {post.origin === "plan" ? (
-            <select className="input w-auto" value={draft.plannedFor} onChange={(e) => setDraft({ ...draft, plannedFor: e.target.value })}>
-              {dayChoices.map((day) => (
-                <option key={day} value={day}>
-                  {formatDay(day, "long")}
-                </option>
-              ))}
+            <select
+              className="input w-auto"
+              value={slotValue(draft.plannedFor, draft.slot)}
+              onChange={(e) => {
+                const [day, slot] = e.target.value.split(":") as [string, PlanSlot];
+                setDraft({ ...draft, plannedFor: day, slot });
+              }}
+            >
+              {dayChoices.flatMap((day) =>
+                PLAN_SLOTS.map((slot) => (
+                  <option key={slotValue(day, slot)} value={slotValue(day, slot)}>
+                    {formatDay(day, "long")}, {SLOT_LABEL[slot].toLowerCase()}
+                  </option>
+                )),
+              )}
             </select>
           ) : null}
           <p className="text-xs text-stone-500">Sources and the campaign line are added automatically. Saving sends the post back for review.</p>

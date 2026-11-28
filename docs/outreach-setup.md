@@ -9,7 +9,7 @@ Google News RSS + Kenyan outlets
         │  (n8n, daily 06:30 EAT, summaries by Gemini)
         ▼
   Console main screen ── News: "Draft post" ─┐
-                       └ "Plan the week" ────┴─► To review ─► you check + Approve
+                       └ "Plan the week" (2 posts a day) ──┴─► To review ─► you check + Approve
                                                                        │
   n8n (every 10 min) ◄── approved posts only, with channel + mode ◄────┘
         │
@@ -124,13 +124,13 @@ To change the queries or feeds, open workflow 01 → node **Build feed list**. T
 4. Find the Page's channel id: in the console open **Settings → Find in Buffer** (needs `BUFFER_API_KEY` in `.env.local`), or run **Msaidizi - Buffer list channels (setup)** in n8n. Paste the id into **Settings → Buffer channel id** and save.
 5. Choose the **posting mode** in Settings:
    - **Buffer drafts** (default): every approved post lands in Buffer as a draft. Open Buffer, check it, and publish or schedule it yourself.
-   - **Schedule on the planned day**: week-plan posts are scheduled in Buffer for their day at the post time you set (EAT). Posts with no planned day, or whose day has passed, still go in as drafts. Nothing is ever published instantly.
+   - **Schedule on the planned day**: week-plan posts are scheduled in Buffer at the morning or evening time you set (defaults 08:00 and 18:00 EAT). Posts with no planned slot, or whose slot has passed, still go in as drafts. Nothing is ever published instantly. There are at most two scheduled posts a day.
 
 **If the Buffer API is not available to you.** Buffer has been moving to a new API and may restrict API access on some plans or accounts, so the key page may be missing or the key may be rejected (401/403). Nothing else breaks: in the queue's **Approved** tab press **Copy**, paste it into Buffer's composer or Facebook, then press **Posted by hand** so the queue stays accurate. You can switch off workflow 02.
 
 ## 5. Daily use
 
-1. **Plan the week** (top right of the main screen). Seven posts appear in the week strip and in **To review**. A rejected day shows as Open; press **Fill open days** to propose a new one.
+1. **Plan the week** (top right of the main screen). Fourteen posts appear in the week strip (morning and evening for each of the next seven days) and in **To review**. A rejected slot shows as Open; press **Fill open slots** to propose new ones only for the empty slots.
 2. **News**: arrives after 06:30 EAT, with the daily brief at the top. Press **Draft post** on anything worth answering. Found something yourself? **Add article**, so it can be cited.
 3. **Review** each post: read it, open its sources, check the red (blocked) and amber (check this) notes, and open *Final text as it goes to Buffer* (it has the source links and "Posted by the campaign team of …"). **Edit** to change the words or the day, **Reject** to drop it, or **Approve** and tick *I checked every claim against its source*.
 4. Within about 10 minutes n8n sends approved posts to Buffer and they move to **In Buffer**.

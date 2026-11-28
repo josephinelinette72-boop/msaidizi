@@ -147,7 +147,7 @@ export default function SettingsPage() {
             {(
               [
                 ["draft", "Buffer drafts", "Each approved post lands in Buffer as a draft for a final look there."],
-                ["schedule", "Schedule on the planned day", "Week-plan posts are scheduled for their day. Others still go in as drafts."],
+                ["schedule", "Schedule on the planned day", "Week-plan posts are scheduled at the morning and evening times. Others still go in as drafts."],
               ] as const
             ).map(([value, title, hint]) => (
               <label key={value} className={`cursor-pointer rounded-lg border p-3 text-sm ${form.postingMode === value ? "border-brand-500 bg-brand-50/60" : "border-stone-200"}`}>
@@ -158,12 +158,17 @@ export default function SettingsPage() {
             ))}
           </div>
         </fieldset>
-        {form.postingMode === "schedule" ? (
-          <label className="block w-40">
-            <span className="label">Post time (EAT)</span>
-            <input className="input" type="time" value={form.postTime} onChange={(e) => setForm({ ...form, postTime: e.target.value })} />
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="block">
+            <span className="label">Morning post time (EAT)</span>
+            <input className="input" type="time" value={form.morningTime} onChange={(e) => setForm({ ...form, morningTime: e.target.value })} />
           </label>
-        ) : null}
+          <label className="block">
+            <span className="label">Evening post time (EAT)</span>
+            <input className="input" type="time" value={form.eveningTime} onChange={(e) => setForm({ ...form, eveningTime: e.target.value })} />
+          </label>
+        </div>
+        <p className="text-xs text-stone-500">The weekly plan has two posts a day, morning and evening. In schedule mode, each is booked in Buffer for its slot&apos;s time.</p>
         <button type="button" className="btn" onClick={save}>
           Save publishing settings
         </button>

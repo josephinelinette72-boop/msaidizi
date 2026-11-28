@@ -3,8 +3,9 @@ import { z } from "zod";
 import { getProfile, getSettings } from "@/lib/store";
 import { eatStamp } from "@/lib/time";
 import { checkOutreachText, composeFinalText, type OutreachCheck } from "@/lib/outreach/guardrails";
+import { slotKey, slotOf, takenSlots, timeForSlot } from "@/lib/outreach/slots";
 import { listQueue, resolveSources, saveQueue, withLock } from "@/lib/outreach/store";
-import type { QueuePost } from "@/lib/outreach/types";
+import { PLAN_SLOTS, type PlanSlot, type QueuePost } from "@/lib/outreach/types";
 
 const MAX_ATTEMPTS = 3;
 const CLAIM_MS = 60 * 60 * 1000;
@@ -16,6 +17,7 @@ export const editSchema = z
     body: z.string().trim().min(1).max(2000).optional(),
     sourceUrls: z.array(z.string()).min(1, "Cite at least one source.").optional(),
     plannedFor: z.string().regex(DAY).nullable().optional(),
+    slot: z.enum(PLAN_SLOTS).nullable().optional(),
   })
   .strict();
 
@@ -65,7 +67,7 @@ export async function addPosts(posts: QueuePost[]) {
 /** Editing the text sends an approved post back to pending. Approval never carries over to new words. */
 export async function editPost(id: string, patch: PostEdit): Promise<QueuePost> {
   const sourceUrls = patch.sourceUrls ? await validateSources(patch.sourceUrls) : undefined;
-  return mutate(id, (current) => {
+  return mutate(id, async (current) => {
     if (current.status === "sent") throw new Error("Already sent to Buffer. Edit it in Buffer instead.");
     const next: QueuePost = {
       ...current,
@@ -73,8 +75,15 @@ export async function editPost(id: string, patch: PostEdit): Promise<QueuePost> 
       ...(patch.body !== undefined ? { body: patch.body } : {}),
       ...(sourceUrls ? { sourceUrls } : {}),
       ...(patch.plannedFor !== undefined ? { plannedFor: patch.plannedFor ?? undefined } : {}),
+      ...(patch.slot !== undefined ? { slot: patch.slot ?? undefined } : {}),
     };
-    const changed = ["title", "body", "plannedFor"].some((key) => next[key as keyof QueuePost] !== current[key as keyof QueuePost]) ||
+    if (next.origin === "plan" && next.plannedFor) {
+      const taken = takenSlots(await listQueue(), current.id);
+      if (taken.has(slotKey(next.plannedFor, slotOf(next)))) {
+        throw new Error("That day already has a post in this slot. Each day has only a morning and an evening post.");
+      }
+    }
+    const changed = ["title", "body", "plannedFor", "slot"].some((key) => next[key as keyof QueuePost] !== current[key as keyof QueuePost]) ||
       JSON.stringify(next.sourceUrls) !== JSON.stringify(current.sourceUrls);
     if (changed && current.status !== "pending") {
       return { ...next, status: "pending", approvedAt: undefined, claimedAt: undefined, pushAttempts: 0, lastError: undefined };
@@ -137,9 +146,9 @@ export interface OutboxPost {
   dueAt: string | null;
 }
 
-function dueAtFor(plannedFor: string | undefined, postTime: string, now: number): string | null {
+function dueAtFor(plannedFor: string | undefined, slot: PlanSlot, settings: { morningTime: string; eveningTime: string }, now: number): string | null {
   if (!plannedFor) return null;
-  const at = Date.parse(`${plannedFor}T${/^\d{2}:\d{2}$/.test(postTime) ? postTime : "18:00"}:00+03:00`);
+  const at = Date.parse(`${plannedFor}T${timeForSlot(slot, settings)}:00+03:00`);
   return Number.isNaN(at) || at <= now + 10 * 60 * 1000 ? null : new Date(at).toISOString();
 }
 
@@ -147,12 +156,13 @@ function dueAtFor(plannedFor: string | undefined, postTime: string, now: number)
  * What n8n may push to Buffer: approved posts only, re-checked now, handed out once per hour,
  * at most three attempts. Anything that fails the guardrails is held back and the reason is saved.
  */
-export async function claimOutbox(limit = 10): Promise<OutboxPost[]> {
+export async function claimOutbox(limit = 20): Promise<OutboxPost[]> {
   const now = Date.now();
   const settings = await getSettings();
   return withLock(async () => {
     const items = await listQueue();
     const out: OutboxPost[] = [];
+    const scheduledSlots = new Set<string>();
     let dirty = false;
     for (const [index, post] of items.entries()) {
       if (out.length >= limit) break;
@@ -166,7 +176,14 @@ export async function claimOutbox(limit = 10): Promise<OutboxPost[]> {
         dirty = true;
         continue;
       }
-      const dueAt = settings.postingMode === "schedule" ? dueAtFor(post.plannedFor, settings.postTime, now) : null;
+      const slot = slotOf(post);
+      let dueAt = settings.postingMode === "schedule" ? dueAtFor(post.plannedFor, slot, settings, now) : null;
+      // At most one scheduled post per day+slot (two a day). A colliding or untimed post goes in as a Buffer draft.
+      if (dueAt && post.plannedFor) {
+        const key = slotKey(post.plannedFor, slot);
+        if (scheduledSlots.has(key)) dueAt = null;
+        else scheduledSlots.add(key);
+      }
       items[index] = { ...post, claimedAt: new Date().toISOString() };
       dirty = true;
       out.push({
@@ -174,7 +191,7 @@ export async function claimOutbox(limit = 10): Promise<OutboxPost[]> {
         title: post.title,
         text: finalText,
         channelId: settings.bufferChannelId || null,
-        // A post whose planned day has passed (or has no day) goes in as a Buffer draft, never as an instant post.
+        // A post whose planned slot has passed (or has no day) goes in as a Buffer draft, never as an instant post.
         mode: dueAt ? "schedule" : "draft",
         dueAt,
       });

@@ -5,6 +5,7 @@ import { completeJson, UNTRUSTED_NOTE } from "@/lib/llm";
 import { getProfile } from "@/lib/store";
 import { eatDateOffset, eatStamp } from "@/lib/time";
 import { addPosts } from "@/lib/outreach/queue";
+import { PLAN_SLOTS, slotKey, takenSlots, type PlanSlot } from "@/lib/outreach/slots";
 import { listNews, listQueue, resolveSources } from "@/lib/outreach/store";
 import { normalizeUrl } from "@/lib/outreach/urls";
 import type { CampaignProfile } from "@/lib/types";
@@ -120,6 +121,7 @@ const PlanOut = z
         z
           .object({
             date: z.string().describe("YYYY-MM-DD, one of the requested days"),
+            slot: z.enum(PLAN_SLOTS).describe("morning or evening, matching a requested slot"),
             theme: z.string().describe("Short theme, e.g. 'Track record', 'Local issue', 'Listening'"),
             title: z.string().describe("Internal title, max 8 words"),
             body: z.string().describe("The post text"),
@@ -127,7 +129,7 @@ const PlanOut = z
           })
           .strict(),
       )
-      .describe("Exactly one post per requested day"),
+      .describe("Exactly one post per requested slot"),
   })
   .strict();
 
@@ -135,18 +137,29 @@ export function planDays(from = new Date()): string[] {
   return Array.from({ length: 7 }, (_, i) => eatDateOffset(i + 1, from));
 }
 
+export interface PlanSlotRef {
+  day: string;
+  slot: PlanSlot;
+}
+
+/** The 14 slots of the coming week: each of the next 7 days (EAT), morning and evening. */
+export function planSlots(from = new Date()): PlanSlotRef[] {
+  return planDays(from).flatMap((day) => PLAN_SLOTS.map((slot) => ({ day, slot })));
+}
+
 /**
- * Proposes one post per day for the next 7 days (EAT), grounded in stored news and research facts.
- * Days that already hold a pending, approved or sent plan post are left alone; rejected days are filled again.
+ * Proposes two posts a day (morning and evening) for the next 7 days (EAT), 14 in all,
+ * grounded in stored news and research facts. Slots that already hold a pending, approved
+ * or sent plan post are left alone; rejected slots are filled again.
  */
-export async function proposeWeek(): Promise<{ added: QueuePost[]; skipped: string[] }> {
+export async function proposeWeek(): Promise<{ added: QueuePost[]; skipped: PlanSlotRef[] }> {
   const profile = await getProfile();
   requireProfile(profile);
-  const days = planDays();
+  const slots = planSlots();
   const queue = await listQueue();
-  const taken = new Set(queue.filter((post) => post.origin === "plan" && post.status !== "rejected" && post.plannedFor).map((post) => post.plannedFor!));
-  const open = days.filter((day) => !taken.has(day));
-  if (!open.length) return { added: [], skipped: days };
+  const taken = takenSlots(queue);
+  const open = slots.filter((item) => !taken.has(slotKey(item.day, item.slot)));
+  if (!open.length) return { added: [], skipped: slots };
   const cutoff = Date.now() - 21 * 86_400_000;
   const news = (await listNews()).filter((item) => Date.parse(item.publishedAt ?? item.ingestedAt) >= cutoff).slice(0, 20);
   if (!news.length && !(profile.facts ?? []).length) throw new Error("No sourced material yet. Import the research in Settings or wait for the news feed.");
@@ -154,13 +167,14 @@ export async function proposeWeek(): Promise<{ added: QueuePost[]; skipped: stri
   const table = new SourceTable();
   const factsText = table.facts(profile);
   const newsText = news.length ? table.news(news) : "(none in the last three weeks)";
+  const openList = open.map((item) => `${item.day} ${item.slot}`).join(", ");
   const out = await completeJson({
     name: "week_plan",
-    system: `${HOUSE_RULES}\nTask: plan the campaign Facebook Page for the days listed, one post per day. Vary the themes across the week (track record, a local issue in the news, a policy idea from the facts, listening to residents, community life). Do not repeat a topic the team already covered recently.`,
+    system: `${HOUSE_RULES}\nTask: plan the campaign Facebook Page for the slots listed. There are two posts a day: one morning and one evening. Write exactly one post per requested slot. Vary the themes across the week and between a day's two posts (track record, a local issue in the news, a policy idea from the facts, listening to residents, community life). Do not repeat a topic the team already covered recently, and do not give the same day's two posts the same theme.`,
     user: [
       candidateLine(profile),
       `Today (EAT): ${eatStamp(new Date()).date} ${eatStamp(new Date()).weekday}`,
-      `Days to plan: ${open.join(", ")}`,
+      `Slots to plan: ${openList}`,
       `Recently covered (avoid repeating):\n${recentTitles.join("\n") || "(nothing yet)"}`,
       "CANDIDATE FACTS (verified, with source ids):",
       `<data>${factsText}</data>`,
@@ -171,14 +185,18 @@ export async function proposeWeek(): Promise<{ added: QueuePost[]; skipped: stri
     maxTokens: 1500 + 700 * open.length,
   });
   const added: QueuePost[] = [];
+  const filled = new Set<string>();
+  const allowed = new Set(open.map((item) => slotKey(item.day, item.slot)));
   for (const entry of out.posts) {
-    if (!open.includes(entry.date) || added.some((post) => post.plannedFor === entry.date) || !entry.body.trim()) continue;
+    const key = slotKey(entry.date, entry.slot);
+    if (!allowed.has(key) || filled.has(key) || !entry.body.trim()) continue;
     const sourceUrls = await table.resolve(entry.sources);
     if (!sourceUrls.length) continue; // an uncited post is dropped, never shown
     const title = entry.theme.trim() ? `${entry.theme.trim()}: ${entry.title.trim()}` : entry.title.trim();
-    added.push(newPost({ origin: "plan", plannedFor: entry.date, title: title.slice(0, 120), body: entry.body.trim(), sourceUrls }));
+    added.push(newPost({ origin: "plan", plannedFor: entry.date, slot: entry.slot, title: title.slice(0, 120), body: entry.body.trim(), sourceUrls }));
+    filled.add(key);
   }
   if (!added.length) throw new Error("The plan came back without usable, sourced posts. Try again.");
   await addPosts(added);
-  return { added, skipped: days.filter((day) => !added.some((post) => post.plannedFor === day)) };
+  return { added, skipped: slots.filter((item) => !filled.has(slotKey(item.day, item.slot))) };
 }

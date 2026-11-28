@@ -33,12 +33,12 @@ function post(fields: Record<string, unknown>) {
 }
 
 async function main() {
-  const { getProfile, saveSettings, getSettings } = await import("../src/lib/store");
+  const { getProfile, saveSettings, getSettings, writeJson, readJson } = await import("../src/lib/store");
   const { importResearch } = await import("../src/lib/outreach/import-server");
   const { checkOutreachText, composeFinalText } = await import("../src/lib/outreach/guardrails");
   const queue = await import("../src/lib/outreach/queue");
   const store = await import("../src/lib/outreach/store");
-  const { planDays } = await import("../src/lib/outreach/generate");
+  const { planDays, planSlots } = await import("../src/lib/outreach/generate");
   const llm = await import("../src/lib/llm");
   const { z } = await import("zod");
 
@@ -46,7 +46,16 @@ async function main() {
   ok("profile starts empty", (await getProfile()).candidateName === "");
   ok("news starts empty", (await store.listNews()).length === 0);
   ok("queue starts empty", (await store.listQueue()).length === 0);
-  ok("settings default to Buffer drafts", (await getSettings()).postingMode === "draft");
+  const defaults = await getSettings();
+  ok("settings default to Buffer drafts at 08:00 and 18:00", defaults.postingMode === "draft" && defaults.morningTime === "08:00" && defaults.eveningTime === "18:00");
+  await writeJson("settings.json", { bufferChannelId: "", postingMode: "draft", postTime: "18:00" });
+  const migrated = await getSettings();
+  ok("settings migrate postTime 18:00 to eveningTime, and default morning to 08:00", migrated.morningTime === "08:00" && migrated.eveningTime === "18:00" && !("postTime" in migrated));
+  await saveSettings({});
+  const stored = await readJson<Record<string, unknown>>("settings.json", {});
+  ok("saving settings writes the new fields and drops postTime", stored.morningTime === "08:00" && stored.eveningTime === "18:00" && !("postTime" in stored));
+  await throws("morning time must be earlier than evening time", () => saveSettings({ morningTime: "18:00", eveningTime: "18:00" }), /earlier than the evening/);
+
   const early = await queue.checkPost({ body: "Hello", sourceUrls: [] });
   ok("a post cannot pass before the profile exists", !early.checks.ok && /profile/i.test(early.checks.blocking.join(" ")));
 
@@ -150,21 +159,44 @@ async function main() {
   ok("a post can be rejected", rejected.status === "rejected");
   ok("a rejected post can be restored", (await queue.reopenPost(rejected.id)).status === "pending");
 
-  // Weekly plan: seven EAT days starting tomorrow; schedule mode sets dueAt only for future days.
+  // Weekly plan: 14 slots (7 EAT days x morning and evening); schedule mode uses each slot's time.
   const days = planDays(new Date("2026-11-28T21:30:00Z")); // 00:30 EAT on 29 Nov
+  const slots = planSlots(new Date("2026-11-28T21:30:00Z"));
   ok("plan covers seven days starting tomorrow in EAT", days.length === 7 && days[0] === "2026-11-30" && days[6] === "2026-12-06", days.join(","));
-  await saveSettings({ postingMode: "schedule", postTime: "18:00" });
+  ok("plan has 14 slots, two a day (morning then evening)", slots.length === 14 && slots[0].day === "2026-11-30" && slots[0].slot === "morning" && slots[1].day === "2026-11-30" && slots[1].slot === "evening" && slots[13].day === "2026-12-06" && slots[13].slot === "evening");
+  await saveSettings({ postingMode: "schedule", morningTime: "08:00", eveningTime: "19:00" });
   const future = planDays()[2];
-  const planned = post({ origin: "plan", plannedFor: future, body: "A civil plan post. What do you think?", sourceUrls: [firstSource] });
-  const past = post({ origin: "plan", plannedFor: "2020-01-01", body: "A late plan post. What do you think?", sourceUrls: [firstSource] });
-  await queue.addPosts([planned, past]);
-  await queue.approvePost((planned as { id: string }).id, true);
+  const morning = post({ origin: "plan", plannedFor: future, slot: "morning", body: "A civil morning post. What do you think?", sourceUrls: [firstSource] });
+  const evening = post({ origin: "plan", plannedFor: future, slot: "evening", body: "A civil evening post. What do you think?", sourceUrls: [firstSource] });
+  const past = post({ origin: "plan", plannedFor: "2020-01-01", slot: "evening", body: "A late plan post. What do you think?", sourceUrls: [firstSource] });
+  const spare = post({ origin: "plan", plannedFor: planDays()[3], slot: "morning", body: "A spare plan post. What do you think?", sourceUrls: [firstSource] });
+  await queue.addPosts([morning, evening, past, spare]);
+  await throws("a third post cannot take an occupied slot", () => queue.editPost((spare as { id: string }).id, { plannedFor: future, slot: "morning" }), /already has a post/);
+  const legacyDay = planDays()[4];
+  const legacy = post({ origin: "plan", plannedFor: legacyDay, body: "A legacy evening post. What do you think?", sourceUrls: [firstSource] });
+  const mover = post({ origin: "plan", plannedFor: planDays()[5], slot: "evening", body: "A movable plan post. What do you think?", sourceUrls: [firstSource] });
+  await queue.addPosts([legacy, mover]);
+  await throws("a post without a slot is treated as evening", () => queue.editPost((mover as { id: string }).id, { plannedFor: legacyDay, slot: "evening" }), /already has a post/);
+  const moved = await queue.editPost((mover as { id: string }).id, { plannedFor: legacyDay, slot: "morning" });
+  ok("morning stays free when a legacy post occupies evening", moved.plannedFor === legacyDay && moved.slot === "morning");
+  await queue.approvePost((morning as { id: string }).id, true);
+  await queue.approvePost((evening as { id: string }).id, true);
   await queue.approvePost((past as { id: string }).id, true);
   const scheduled = await queue.claimOutbox();
-  const s1 = scheduled.find((p) => p.id === (planned as { id: string }).id);
-  const s2 = scheduled.find((p) => p.id === (past as { id: string }).id);
-  ok("schedule mode: future day gets dueAt at the post time (EAT)", s1?.mode === "schedule" && s1.dueAt === new Date(`${future}T18:00:00+03:00`).toISOString());
-  ok("schedule mode: a day already past goes in as a draft, never posts instantly", s2?.mode === "draft" && s2.dueAt === null);
+  const s1 = scheduled.find((p) => p.id === (morning as { id: string }).id);
+  const s2 = scheduled.find((p) => p.id === (evening as { id: string }).id);
+  const s3 = scheduled.find((p) => p.id === (past as { id: string }).id);
+  ok("schedule mode: morning slot uses morningTime (EAT)", s1?.mode === "schedule" && s1.dueAt === new Date(`${future}T08:00:00+03:00`).toISOString());
+  ok("schedule mode: evening slot uses eveningTime (EAT)", s2?.mode === "schedule" && s2.dueAt === new Date(`${future}T19:00:00+03:00`).toISOString());
+  ok("schedule mode: a day already past goes in as a draft, never posts instantly", s3?.mode === "draft" && s3.dueAt === null);
+  const clashDay = planDays()[6];
+  const twinA = post({ origin: "plan", plannedFor: clashDay, slot: "evening", body: "First evening post. What do you think?", sourceUrls: [firstSource] });
+  const twinB = post({ origin: "plan", plannedFor: clashDay, slot: "evening", body: "Second evening post. What do you think?", sourceUrls: [firstSource] });
+  await queue.addPosts([twinA, twinB]);
+  await queue.approvePost((twinA as { id: string }).id, true);
+  await queue.approvePost((twinB as { id: string }).id, true);
+  const twins = (await queue.claimOutbox()).filter((p) => p.id === (twinA as { id: string }).id || p.id === (twinB as { id: string }).id);
+  ok("outbox schedules at most one post per slot; a collision goes in as a draft", twins.filter((p) => p.mode === "schedule").length === 1 && twins.filter((p) => p.mode === "draft" && p.dueAt === null).length === 1);
 
   // n8n auth.
   const { n8nAuth } = await import("../src/lib/outreach/n8n-auth");
