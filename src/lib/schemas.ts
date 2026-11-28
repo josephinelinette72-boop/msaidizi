@@ -95,15 +95,50 @@ export const lessonSchema = z
   })
   .strict();
 
+const httpUrl = z.string().refine((value) => /^https?:\/\/\S+$/i.test(value), { message: "must be an http(s) URL" });
+
+export const sourceRefSchema = z
+  .object({
+    id: z.string().min(1),
+    url: httpUrl,
+    title: z.string(),
+    publisher: z.string().optional(),
+    date: z.string().optional(),
+  })
+  .strict();
+
+export const sourcedFactSchema = z
+  .object({ text: z.string().min(1), sourceUrls: z.array(httpUrl).min(1), date: z.string().optional(), confidence: z.string().optional() })
+  .strict();
+
+export const contentRulesSchema = z
+  .object({
+    mentionGraceRelationship: z.boolean(),
+    mentionParty: z.boolean(),
+    useWeeklyCitizenClaims: z.boolean(),
+    quoteKavinMakavi: z.boolean(),
+    facebookPageOfficial: z.string().optional(),
+    decidedAt: z.string().optional(),
+  })
+  .strict();
+
 export const profileSchema = z
   .object({
     candidateName: z.string().min(1),
-    party: z.string().min(1),
-    slogan: z.string().min(1),
+    // Party, slogan and tone are optional: they stay empty until real data (research import or the user) fills them.
+    party: z.string().default(""),
+    slogan: z.string().default(""),
     pledges: z.array(z.string()),
-    tone: z.string().min(1),
+    tone: z.string().default(""),
     verifiedFacts: z.array(z.string()),
     facebookPage: z.string().optional(),
+    alias: z.string().optional(),
+    sources: z.array(sourceRefSchema).optional(),
+    facts: z.array(sourcedFactSchema).optional(),
+    unsourcedNotes: z.array(z.string()).optional(),
+    withheld: z.array(z.object({ text: z.string(), sourceUrl: z.string().optional(), reason: z.string() }).strict()).optional(),
+    contentRules: contentRulesSchema.optional(),
+    importedAt: z.string().optional(),
   })
   .strict();
 

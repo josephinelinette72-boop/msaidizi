@@ -1,4 +1,5 @@
 import { playbookAsText } from "@/lib/playbook";
+import { supportsServerSearch } from "@/lib/agent/client";
 import { getProfile, list } from "@/lib/store";
 import { eatStamp } from "@/lib/time";
 import type { AgentMode } from "@/lib/types";
@@ -14,8 +15,12 @@ export async function dynamicBlock(mode: AgentMode): Promise<string> {
   const lessonLine = recent.length
     ? recent.map((lesson) => `${lesson.kind}: ${lesson.text}`).join("; ")
     : "none yet";
+  const search = supportsServerSearch()
+    ? "Search: web_search and x_search are available."
+    : "Search: web_search and x_search are NOT available on this model provider. Never say you checked the web or X. For rumours and news, use search_news (the ingested news store) and say plainly that you could not search the open web or X; if nothing there settles it, say it is unverified.";
   return [
-    `Now (EAT): ${eatStamp(new Date()).label} / Mode: ${mode} / Candidate: ${profile.candidateName} (${profile.party}). Slogan: ${profile.slogan}`,
+    `Now (EAT): ${eatStamp(new Date()).label} / Mode: ${mode} / Candidate: ${profile.candidateName || "(profile not imported yet)"}${profile.party ? ` (${profile.party})` : ""}.${profile.slogan ? ` Slogan: ${profile.slogan}` : ""}`,
+    search,
     `Pledges: ${profile.pledges.length} · Verified facts: ${profile.verifiedFacts.length} (call get_campaign_profile for the text)`,
     `Recent lessons (top 5 by recency): ${lessonLine}`,
   ].join("\n");

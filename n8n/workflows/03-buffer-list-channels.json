@@ -1,0 +1,179 @@
+{
+  "name": "Msaidizi - Buffer list channels (setup)",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "a91911e4-76ed-57a9-85ce-610f8c23123c",
+      "name": "Run (manual)",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.buffer.com",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.BUFFER_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ query: 'query { account { organizations { id name } } }' }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "e60a8e5d-ebef-58a7-8aac-0187aabce949",
+      "name": "Get organisations",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const orgs = ($json.data && $json.data.account && $json.data.account.organizations) || [];\nif (!orgs.length) throw new Error('No Buffer organisations returned. Check BUFFER_API_KEY. Response: ' + JSON.stringify($json).slice(0, 300));\nreturn orgs.map((o) => ({ json: { organizationId: o.id, organizationName: o.name } }));"
+      },
+      "id": "1a1bdf2d-d631-5170-8f07-1fc893a5d1d3",
+      "name": "Organisations to items",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.all().map((i) => ({ json: { organizationName: i.json.organizationName, payload: { query: 'query Channels($organizationId: OrganizationId!) { channels(input: { organizationId: $organizationId }) { id name service } }', variables: { organizationId: i.json.organizationId } } } }));"
+      },
+      "id": "e85119c2-ccba-589c-9e24-f11960285e5e",
+      "name": "Build channels query",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.buffer.com",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.BUFFER_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.payload) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "0c300a3b-44d1-5ebf-a8a1-9b2571392743",
+      "name": "Get channels",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const ctx = $('Build channels query').all().map((i) => i.json);\nconst rows = [];\n$input.all().forEach((it, idx) => {\n  const list = (it.json.data && it.json.data.channels) || [];\n  for (const c of list) rows.push({ json: { organization: (ctx[idx] || {}).organizationName, channelId: c.id, name: c.name, service: c.service } });\n});\nif (!rows.length) throw new Error('No channels found. Connect your Facebook Page in Buffer first.');\nreturn rows; // copy the channelId of your Facebook Page into BUFFER_CHANNEL_ID in n8n/.env"
+      },
+      "id": "48724934-2cd6-5631-8fe0-554036778fd3",
+      "name": "Channels table",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Run (manual)": {
+      "main": [
+        [
+          {
+            "node": "Get organisations",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get organisations": {
+      "main": [
+        [
+          {
+            "node": "Organisations to items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Organisations to items": {
+      "main": [
+        [
+          {
+            "node": "Build channels query",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build channels query": {
+      "main": [
+        [
+          {
+            "node": "Get channels",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get channels": {
+      "main": [
+        [
+          {
+            "node": "Channels table",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Africa/Nairobi"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}

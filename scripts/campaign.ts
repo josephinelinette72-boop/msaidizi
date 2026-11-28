@@ -1,10 +1,13 @@
-import { readFileSync } from "fs";
+import { existsSync, readdirSync, readFileSync } from "fs";
+import path from "path";
 import { z, ZodError } from "zod";
 import { assertPublishable, checkCompliance } from "../src/lib/compliance";
 import { omitId } from "../src/lib/omit-id";
 import { INPUT_SCHEMAS, consentProblem, formatIssues, joinMessages } from "../src/lib/schemas";
 import { create, get, getProfile, list, update } from "../src/lib/store";
 import { ageInDays } from "../src/lib/time";
+import { importResearch } from "../src/lib/outreach/import-server";
+import { listDrafts, listFlags, listNews, listSharePacks } from "../src/lib/outreach/store";
 import {
   CASE_CATEGORIES,
   CASE_STATUSES,
@@ -115,6 +118,8 @@ get <collection> <id>
 add <collection> [json | -]
 update <collection> <id> [json | -]
 check '<json {text,language,platform}>'
+import-profile [dir]     load the candidate research (a .md file plus sources.json) into the profile
+outreach-stats           counts for news, drafts, share packs and comment flags
 help
 
 Collections: ${COLLECTIONS.join(", ")}
@@ -167,6 +172,46 @@ async function main() {
   }
   if (command === "stats") {
     print(await stats());
+    return;
+  }
+  if (command === "import-profile") {
+    const dir = path.resolve(args[0] ?? process.env.CANDIDATE_RESEARCH_DIR ?? "candidate-research");
+    if (!existsSync(dir)) fail(`Folder not found: ${dir}. Pass the folder holding the research .md and sources.json.`);
+    const files = readdirSync(dir);
+    const md = files.includes("edward-onyango.md") ? "edward-onyango.md" : files.filter((name) => name.endsWith(".md"))[0];
+    if (!md) fail(`No .md research file in ${dir}`);
+    const sourcesPath = path.join(dir, "sources.json");
+    let sources: unknown = [];
+    if (existsSync(sourcesPath)) {
+      try {
+        sources = JSON.parse(readFileSync(sourcesPath, "utf8"));
+      } catch {
+        fail("sources.json is not valid JSON");
+      }
+    }
+    let decisions: unknown;
+    const decisionsPath = path.join(dir, "user-decisions.json");
+    if (existsSync(decisionsPath)) {
+      try {
+        decisions = JSON.parse(readFileSync(decisionsPath, "utf8"));
+      } catch {
+        fail("user-decisions.json is not valid JSON");
+      }
+    }
+    const result = await importResearch({ markdown: readFileSync(path.join(dir, md), "utf8"), sources, decisions });
+    print({ file: md, ...result.counts, candidateName: result.profile.candidateName });
+    return;
+  }
+  if (command === "outreach-stats") {
+    const [news, drafts, packs, flags] = await Promise.all([listNews(), listDrafts(), listSharePacks(), listFlags()]);
+    const byStatus: Record<string, number> = {};
+    for (const draft of drafts) byStatus[draft.status] = (byStatus[draft.status] ?? 0) + 1;
+    print({
+      newsItems: news.length,
+      drafts: byStatus,
+      sharePacks: packs.length,
+      openFlags: flags.filter((flag) => flag.status === "open" && flag.flagged).length,
+    });
     return;
   }
   if (command === "check") {

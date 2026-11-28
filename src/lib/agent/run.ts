@@ -1,9 +1,9 @@
 import "server-only";
 import type { ResponseOutputItem, Tool } from "openai/resources/responses/responses";
-import { createClient, MODEL } from "@/lib/agent/client";
+import { createClient, hasApiKey, model, providerConfig, supportsServerSearch } from "@/lib/agent/client";
 import { dynamicBlock, SYSTEM_PROMPT } from "@/lib/agent/prompt";
 import { agentTools, toolMap, webSearchTool, xSearchTool } from "@/lib/agent/tools";
-import { MISSING_KEY_MESSAGE } from "@/lib/errors";
+import { missingKeyMessage } from "@/lib/errors";
 import type { AgentMode, ComplianceResult, StopReason } from "@/lib/types";
 
 export const REFUSAL_MESSAGE =
@@ -33,7 +33,7 @@ export async function runAgent(options: {
   mode?: AgentMode;
   history: HistoryTurn[];
 }): Promise<AgentResult> {
-  if (!process.env.XAI_API_KEY) throw new Error(MISSING_KEY_MESSAGE);
+  if (!hasApiKey()) throw new Error(missingKeyMessage());
   const client = createClient();
   const mode = options.mode ?? "auto";
   const history = options.history.slice(-40);
@@ -43,7 +43,10 @@ export async function runAgent(options: {
     ...history.map((turn) => ({ role: turn.role, content: turn.text })),
   ];
   const functionDefs = agentTools.map((tool) => tool.def);
-  let tools: Tool[] = [...functionDefs, webSearchTool(), xSearchTool()];
+  // web_search and x_search only exist on xAI. On other providers the agent keeps its function tools
+  // (including search_news over the ingested news store) and the prompt says search is unavailable.
+  let tools: Tool[] = supportsServerSearch() ? [...functionDefs, webSearchTool(), xSearchTool()] : [...functionDefs];
+  const stateOptions = providerConfig().stateOptions;
   let searches = 0;
   const toolCalls: ToolTrace[] = [];
   const proposals: unknown[] = [];
@@ -54,15 +57,14 @@ export async function runAgent(options: {
 
   for (let i = 0; i < 12; i += 1) {
     const response = await client.responses.create({
-      model: MODEL,
+      model: model(),
       input: input as never,
       tools,
       reasoning: { effort: mode === "rapid" ? "medium" : "low" },
       max_output_tokens: 16000,
       temperature: 0.7,
       top_p: 0.95,
-      store: false,
-      prompt_cache_key: options.chatId,
+      ...(stateOptions ? { store: false, prompt_cache_key: options.chatId } : {}),
       parallel_tool_calls: true,
       tool_choice: "auto",
     });

@@ -5,6 +5,7 @@ import { checkCompliance } from "@/lib/compliance";
 import { parametersSchema } from "@/lib/agent/json-schema";
 import { omitId } from "@/lib/omit-id";
 import { INPUT_SCHEMAS, isoDate } from "@/lib/schemas";
+import { listNews } from "@/lib/outreach/store";
 import { getProfile, list, stageProposal } from "@/lib/store";
 import { ageInDays, eatDateOffset } from "@/lib/time";
 import {
@@ -82,6 +83,26 @@ function defineTool<T extends z.ZodType>(options: {
 const none = z.object({}).strict();
 
 export const agentTools: AgentTool[] = [
+  defineTool({
+    name: "search_news",
+    description:
+      "Search the news items the campaign has ingested (Google News RSS and Kenyan outlets via n8n, plus links the team added). Works on every model provider and is the fallback when web search is unavailable. Returns title, publisher, date, link and summary. It is not a live web search.",
+    schema: z.object({ text: z.string().optional(), limit: z.number().int().min(1).max(30).optional() }).strict(),
+    async run(args) {
+      const needle = args.text?.toLowerCase().trim();
+      const items = (await listNews()).filter((item) => !needle || `${item.title}\n${item.summary ?? ""}\n${item.issueTags.join(" ")}`.toLowerCase().includes(needle));
+      return {
+        total: items.length,
+        items: items.slice(0, args.limit ?? 10).map((item) => ({
+          title: item.title,
+          source: item.source,
+          publishedAt: item.publishedAt,
+          url: item.url,
+          summary: item.summary,
+        })),
+      };
+    },
+  }),
   defineTool({
     name: "get_campaign_profile",
     description: "Return the campaign profile. Candidate claims must come from pledges and verifiedFacts.",

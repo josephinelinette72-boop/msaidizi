@@ -1,10 +1,10 @@
 import "server-only";
 import { z } from "zod";
-import { createClient, MODEL } from "@/lib/agent/client";
+import { createClient, hasApiKey, model, providerConfig } from "@/lib/agent/client";
 import { parametersSchema } from "@/lib/agent/json-schema";
 import { dynamicBlock, SYSTEM_PROMPT } from "@/lib/agent/prompt";
 import { checkCompliance } from "@/lib/compliance";
-import { MISSING_KEY_MESSAGE } from "@/lib/errors";
+import { missingKeyMessage } from "@/lib/errors";
 import { list, getProfile } from "@/lib/store";
 import { STUDIO_GOALS, WARD_OR_WIDE, withoutAdminPhone, type ComplianceResult } from "@/lib/types";
 
@@ -59,7 +59,7 @@ const STUDIO_ERROR =
   "The studio could not finish that pack. Try a narrower topic framed around a ward issue and the candidate's record.";
 
 export async function runStudio(request: StudioRequest) {
-  if (!process.env.XAI_API_KEY) throw new Error(MISSING_KEY_MESSAGE);
+  if (!hasApiKey()) throw new Error(missingKeyMessage());
   const client = createClient();
   const [profile, channels, posts, lessons] = await Promise.all([
     getProfile(),
@@ -83,7 +83,7 @@ export async function runStudio(request: StudioRequest) {
   ].join("\n");
 
   const response = await client.responses.create({
-    model: MODEL,
+    model: model(),
     input: [
       { role: "system", content: SYSTEM_PROMPT },
       { role: "system", content: await dynamicBlock("content") },
@@ -101,8 +101,7 @@ export async function runStudio(request: StudioRequest) {
     max_output_tokens: 16000,
     temperature: 0.7,
     top_p: 0.95,
-    store: false,
-    prompt_cache_key: "studio",
+    ...(providerConfig().stateOptions ? { store: false, prompt_cache_key: "studio" } : {}),
   });
 
   if (hasRefusal(response.output ?? [])) throw new Error(STUDIO_ERROR);

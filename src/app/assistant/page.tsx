@@ -27,9 +27,9 @@ interface ChatMessage {
 }
 
 const STARTERS: { label: string; text: string; mode: AgentMode }[] = [
-  { label: "Content", mode: "content", text: "Draft a Facebook post and a WhatsApp note about water in Nyalenda B." },
-  { label: "Service", mode: "service", text: "Log this issue: the drain by Kondele roundabout has been blocked since the rains." },
-  { label: "Rapid response", mode: "rapid", text: "People are saying the bursary list skipped Market Milimani. Draft a calm response." },
+  { label: "Content", mode: "content", text: "Draft a Facebook post about [issue or ward]. Use only the verified facts and ingested news." },
+  { label: "Service", mode: "service", text: "Log this issue: [describe the issue, the ward and where]." },
+  { label: "Rapid response", mode: "rapid", text: "This claim is going around: [paste the claim]. Check it against the news and the verified facts, then draft a calm response." },
   { label: "Ops", mode: "ops", text: "Plan next week: ward walks, one Tumefanya post, and a Sunday Live." },
 ];
 

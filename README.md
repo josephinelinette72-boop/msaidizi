@@ -13,13 +13,17 @@ npm install
 cp .env.example .env.local
 ```
 
-Set `CONSOLE_PASSWORD` before you share the console. Set `XAI_API_KEY` only when you want the Assistant and Content Studio. The rest of the console works without a key.
+Set `CONSOLE_PASSWORD` before you share the console. Pick the AI with `LLM_PROVIDER=xai` (Grok, `XAI_API_KEY`) or `LLM_PROVIDER=groq` (free tier, `GROQ_API_KEY`, `openai/gpt-oss-120b`). On Groq, web search and X search are off; the Assistant then uses the ingested news store (`search_news`) and says so. The rest of the console works without a key.
+
+Nothing is seeded: every page is empty until real data arrives. Load the candidate research with `npm run campaign -- import-profile` (see [docs/outreach-setup.md](docs/outreach-setup.md)). The spec's original `(sample)` seed records were removed on purpose.
 
 ```bash
 npm run dev
 ```
 
-Open the printed localhost URL and sign in. Nothing in this app publishes to Facebook, WhatsApp or X.
+Open the printed localhost URL and sign in. Nothing in this app posts anywhere by itself. Approved drafts can be saved into Buffer by the n8n workflow in `n8n/`, and only after a person approves them. See [docs/outreach-setup.md](docs/outreach-setup.md) for the Windows setup (Docker Desktop, n8n, Groq, Buffer).
+
+Checks: `npm run check:outreach` (guardrails, importer, approval flow, n8n auth, provider switch; uses a throwaway data folder).
 
 ## Pages
 
@@ -32,7 +36,11 @@ Open the printed localhost URL and sign in. Nothing in this app publishes to Fac
 | `/cases` | Constituent cases. A name or phone requires the consent checkbox |
 | `/network` | Groups and pages by ward, including wards that still need an admin |
 | `/playbook` | The reach playbook |
-| `/settings` | Candidate name, pledges, and verified facts (only things you can prove) |
+| `/news` | News brief: real articles from the n8n daily run (Google News RSS and Kenyan outlets), each with its source link. Add an article by hand |
+| `/drafts` | Post drafts for the official Facebook Page. Draft → Approved → Sent to Buffer. Every draft cites a source and needs a person's approval |
+| `/share-pack` | Daily ready-to-share posts and talking points for real supporters to share from their own accounts |
+| `/comments` | Paste comments; the AI flags questions, rumours and complaints and suggests replies a person sends |
+| `/settings` | Candidate profile and verified facts. Import the research files here (only sourced claims are kept) |
 | `/login` | Password gate |
 
 ## Subscription path (Grok Build or Claude Code)

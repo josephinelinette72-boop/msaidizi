@@ -1,5 +1,7 @@
 import { connection } from "next/server";
 import { Suspense } from "react";
+import Link from "next/link";
+import { listDrafts, listFlags, listNews } from "@/lib/outreach/store";
 import { getProfile, list } from "@/lib/store";
 import { eatStamp } from "@/lib/time";
 import { WARDS, engagementScore } from "@/lib/types";
@@ -19,14 +21,31 @@ async function Dashboard() {
     <div className="space-y-6">
       <header>
         <p className="text-sm font-semibold uppercase tracking-wide text-brand-700">Kisumu Central</p>
-        <h1 className="mt-1 text-3xl font-semibold text-brand-900">{data.profile.candidateName}</h1>
-        <p className="mt-1 text-lg text-stone-700">{data.profile.slogan}</p>
+        {data.profile.candidateName ? (
+          <>
+            <h1 className="mt-1 text-3xl font-semibold text-brand-900">{data.profile.candidateName}</h1>
+            {data.profile.slogan ? <p className="mt-1 text-lg text-stone-700">{data.profile.slogan}</p> : null}
+          </>
+        ) : (
+          <>
+            <h1 className="mt-1 text-3xl font-semibold text-brand-900">Campaign console</h1>
+            <p className="mt-1 text-sm text-stone-700">
+              No candidate profile yet. <Link className="underline" href="/settings">Import the research</Link> to begin.
+            </p>
+          </>
+        )}
       </header>
       <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Stat label="Open cases" value={data.open} />
         <Stat label="Resolved cases" value={data.resolved} />
         <Stat label="Groups and pages" value={data.channels} />
         <Stat label="Members reached" value={data.members} />
+      </section>
+      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <Link href="/news"><Stat label="News items" value={data.news} /></Link>
+        <Link href="/drafts"><Stat label="Drafts awaiting approval" value={data.awaitingApproval} /></Link>
+        <Link href="/drafts"><Stat label="Approved, not yet in Buffer" value={data.approved} /></Link>
+        <Link href="/comments"><Stat label="Comments needing attention" value={data.flags} /></Link>
       </section>
       <div className="grid gap-4 lg:grid-cols-2">
         <section className="card">
@@ -98,12 +117,15 @@ function Stat({ label, value }: { label: string; value: number }) {
 
 async function loadDashboard() {
   const now = Date.now();
-  const [profile, cases, channels, posts, events] = await Promise.all([
+  const [profile, cases, channels, posts, events, news, drafts, flags] = await Promise.all([
     getProfile(),
     list("cases"),
     list("channels"),
     list("posts"),
     list("events"),
+    listNews(),
+    listDrafts(),
+    listFlags(),
   ]);
   const openCases = cases.filter((item) => item.status !== "resolved");
   const byWard = WARDS.map((ward) => ({
@@ -139,6 +161,10 @@ async function loadDashboard() {
     .slice(0, 5);
   return {
     profile,
+    news: news.length,
+    awaitingApproval: drafts.filter((draft) => draft.status === "draft").length,
+    approved: drafts.filter((draft) => draft.status === "approved").length,
+    flags: flags.filter((flag) => flag.flagged && flag.status === "open").length,
     open: openCases.length,
     resolved: cases.filter((item) => item.status === "resolved").length,
     channels: channels.length,

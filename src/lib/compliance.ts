@@ -41,7 +41,7 @@ export async function checkCompliance(input: ComplianceInput): Promise<Complianc
   if (text.includes("[PLACEHOLDER")) {
     blocking.push("A [PLACEHOLDER] is still in the text.");
   }
-  if (hasPhone(text)) {
+  if (hasPhone(text.replace(/https?:\/\/\S+/gi, " "))) {
     blocking.push("A phone number is in the text.");
   }
   for (const item of cases) {
@@ -100,7 +100,7 @@ export async function checkCompliance(input: ComplianceInput): Promise<Complianc
     warnings.push("Names or pictures a resident. Needs their consent.");
   }
   const facts = profile.verifiedFacts.join("\n");
-  const withoutTimes = text.replace(/\b\d{1,2}:\d{2}\b/g, " ");
+  const withoutTimes = text.replace(/https?:\/\/\S+/gi, " ").replace(/\b\d{1,2}:\d{2}\b/g, " ");
   const numbers = withoutTimes.match(/\b\d[\d,]{1,}\b/g) ?? [];
   const unseen = [...new Set(numbers)].filter((value) => {
     const bare = value.replace(/,/g, "");

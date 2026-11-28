@@ -1,0 +1,32 @@
+# Self-hosted n8n (free Community Edition) for Windows with Docker Desktop.
+#   cd n8n
+#   copy .env.example .env      (then fill it in, see docs/outreach-setup.md)
+#   docker compose up -d
+# Then open http://localhost:5678
+services:
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:latest # pin a version (for example :1.x.y) once your workflows are stable
+    container_name: msaidizi-n8n
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5678:5678" # reachable from this PC only
+    env_file:
+      - .env
+    environment:
+      - GENERIC_TIMEZONE=Africa/Nairobi
+      - TZ=Africa/Nairobi
+      # The workflows read keys with $env.NAME. n8n 2.x blocks that unless this is false.
+      - N8N_BLOCK_ENV_ACCESS_IN_NODE=false
+      - N8N_RUNNERS_ENABLED=true
+      - N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS=false # Windows bind mounts cannot set file modes
+      - N8N_SECURE_COOKIE=false # plain http on localhost
+      - N8N_DIAGNOSTICS_ENABLED=false
+      - N8N_PERSONALIZATION_ENABLED=false
+    extra_hosts:
+      - "host.docker.internal:host-gateway" # lets n8n reach the console running on this PC
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ./workflows:/workflows:ro
+
+volumes:
+  n8n_data:

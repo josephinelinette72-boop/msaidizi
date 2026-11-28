@@ -1,7 +1,8 @@
 import { connection } from "next/server";
 import { z } from "zod";
 import { runAgent } from "@/lib/agent/run";
-import { describeError, MISSING_KEY_MESSAGE } from "@/lib/errors";
+import { hasApiKey } from "@/lib/agent/client";
+import { describeError, missingKeyMessage } from "@/lib/errors";
 import { formatIssues } from "@/lib/schemas";
 import { AGENT_MODES } from "@/lib/types";
 
@@ -17,8 +18,10 @@ const bodySchema = z.object({
 
 export async function POST(request: Request) {
   await connection();
-  if (!process.env.XAI_API_KEY) {
-    return Response.json({ error: MISSING_KEY_MESSAGE }, { status: 503 });
+  try {
+    if (!hasApiKey()) return Response.json({ error: missingKeyMessage() }, { status: 503 });
+  } catch (error) {
+    return Response.json({ error: describeError(error) }, { status: 503 });
   }
   const body = await request.json().catch(() => null);
   const parsed = bodySchema.safeParse(body);

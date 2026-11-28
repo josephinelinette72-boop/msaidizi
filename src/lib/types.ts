@@ -121,6 +121,37 @@ export interface CampaignEvent {
   notes?: string;
 }
 
+export interface SourceRef {
+  id: string;
+  url: string;
+  title: string;
+  publisher?: string;
+  date?: string;
+}
+
+export interface SourcedFact {
+  text: string;
+  sourceUrls: string[];
+  date?: string;
+  /** From the research: high | medium | low. Lower confidence must be attributed to the outlet. */
+  confidence?: string;
+}
+
+export interface WithheldFact {
+  text: string;
+  sourceUrl?: string;
+  reason: string;
+}
+
+export interface ProfileContentRules {
+  mentionGraceRelationship: boolean;
+  mentionParty: boolean;
+  useWeeklyCitizenClaims: boolean;
+  quoteKavinMakavi: boolean;
+  facebookPageOfficial?: string;
+  decidedAt?: string;
+}
+
 export interface CampaignProfile {
   candidateName: string;
   party: string;
@@ -129,6 +160,16 @@ export interface CampaignProfile {
   tone: string;
   verifiedFacts: string[];
   facebookPage?: string;
+  /** Imported from the research job (data/candidate-profile importer). */
+  alias?: string;
+  sources?: SourceRef[];
+  facts?: SourcedFact[];
+  /** Research notes with no source. Never usable in drafts until a source is added. */
+  unsourcedNotes?: string[];
+  /** Research claims kept out of drafts by the campaign's content rules. Never sent to the AI. */
+  withheld?: WithheldFact[];
+  contentRules?: ProfileContentRules;
+  importedAt?: string;
 }
 
 export interface Lesson {

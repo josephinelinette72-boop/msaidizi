@@ -5,87 +5,25 @@ import path from "path";
 import type {
   AuditEntry,
   CampaignProfile,
-  Channel,
   CollectionMap,
   CollectionName,
-  ConstituentCase,
   PendingProposal,
 } from "@/lib/types";
 
-const DATA_DIR = path.join(process.cwd(), "data");
+const DATA_DIR = process.env.CAMPAIGN_DATA_DIR || path.join(process.cwd(), "data");
 const PROPOSAL_TTL_MS = 30 * 60 * 1000;
 
-const SEED_PROFILE: CampaignProfile = {
-  candidateName: "[Candidate Name]",
-  party: "[Party]",
-  slogan: "Kisumu Central Mbele Pamoja",
-  pledges: [
-    "Reliable clean water in every ward",
-    "Jobs and skills for youth: digital hubs and jua kali support",
-    "Fair, safe markets for traders (Kibuye, Jubilee, Kondele)",
-    "Transparent NG-CDF bursaries, published online",
-  ],
-  tone: "Warm, hopeful, practical. Speaks like a neighbour, not a politician. Respectful to opponents.",
+// No seed or sample data: every collection starts empty and fills only from real input.
+const EMPTY_PROFILE: CampaignProfile = {
+  candidateName: "",
+  party: "",
+  slogan: "",
+  pledges: [],
+  tone: "",
   verifiedFacts: [],
 };
 
-const SEED_CASES: ConstituentCase[] = [
-  {
-    id: "11111111-1111-4111-8111-111111111111",
-    createdAt: "2026-11-25T08:00:00.000Z",
-    ward: "Market Milimani",
-    category: "Water & sanitation",
-    summary: "(sample) Standing water outside the Kibuye market stalls after the rains.",
-    consent: false,
-    status: "new",
-  },
-  {
-    id: "22222222-2222-4222-8222-222222222222",
-    createdAt: "2026-11-01T08:00:00.000Z",
-    ward: "Nyalenda B",
-    category: "Roads & drainage",
-    summary: "(sample) Drainage blocked on the road toward Dunga.",
-    consent: true,
-    contactName: "(sample) Resident",
-    contactPhone: "0712000000",
-    status: "in_progress",
-    assignedTo: "Ward coordinator",
-    notes: "Spoken to the county roads desk.",
-  },
-];
-
-const SEED_CHANNELS: Channel[] = [
-  {
-    id: "33333333-3333-4333-8333-333333333333",
-    platform: "whatsapp_group",
-    name: "(sample) Market Milimani Traders",
-    ward: "Market Milimani",
-    audience: "traders",
-    adminName: "(sample) Admin",
-    adminPhone: "0700000001",
-    members: 180,
-    lastPostedAt: "2026-11-26T15:00:00.000Z",
-  },
-  {
-    id: "44444444-4444-4444-8444-444444444444",
-    platform: "facebook_page",
-    name: "(sample) Kisumu Central Updates",
-    ward: "Constituency-wide",
-    audience: "general",
-    adminName: "(sample) Page admin",
-    adminPhone: "0700000002",
-    members: 2400,
-    lastPostedAt: "2026-11-01T15:00:00.000Z",
-  },
-];
-
-function seedFor(name: CollectionName): CollectionMap[CollectionName][] {
-  if (name === "cases") return SEED_CASES;
-  if (name === "channels") return SEED_CHANNELS;
-  return [];
-}
-
-async function writeJson(fileName: string, data: unknown) {
+export async function writeJson(fileName: string, data: unknown) {
   await mkdir(DATA_DIR, { recursive: true });
   const file = path.join(DATA_DIR, fileName);
   const tmp = `${file}.${process.pid}.${randomUUID()}.tmp`;
@@ -93,7 +31,7 @@ async function writeJson(fileName: string, data: unknown) {
   await rename(tmp, file);
 }
 
-async function readJson<T>(fileName: string, fallback: T): Promise<T> {
+export async function readJson<T>(fileName: string, fallback: T): Promise<T> {
   const file = path.join(DATA_DIR, fileName);
   try {
     const text = await readFile(file, "utf8");
@@ -108,7 +46,7 @@ async function readJson<T>(fileName: string, fallback: T): Promise<T> {
 }
 
 export async function list<K extends CollectionName>(name: K): Promise<CollectionMap[K][]> {
-  const items = await readJson<CollectionMap[K][]>(`${name}.json`, seedFor(name) as CollectionMap[K][]);
+  const items = await readJson<CollectionMap[K][]>(`${name}.json`, []);
   return items;
 }
 
@@ -150,7 +88,7 @@ export async function remove(name: CollectionName, id: string): Promise<void> {
 }
 
 export async function getProfile(): Promise<CampaignProfile> {
-  return readJson<CampaignProfile>("profile.json", SEED_PROFILE);
+  return readJson<CampaignProfile>("profile.json", EMPTY_PROFILE);
 }
 
 export async function saveProfile(profile: CampaignProfile): Promise<CampaignProfile> {
