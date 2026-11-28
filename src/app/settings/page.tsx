@@ -3,6 +3,8 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { formatWhen, hostOf } from "@/components/format";
 import { sendJson, useJson } from "@/components/use-json";
+import { MediaLibrary } from "@/components/media";
+import type { MediaItem } from "@/lib/media/types";
 import type { ConsoleSettings, ProfileContentRules, SourcedFact, WithheldFact } from "@/lib/types";
 
 interface SettingsData {
@@ -39,6 +41,7 @@ async function readJsonFile(file: FormDataEntryValue | null, label: string): Pro
 
 export default function SettingsPage() {
   const { data, error, reload } = useJson<SettingsData>("/api/settings");
+  const library = useJson<{ items: MediaItem[]; publicMedia: boolean }>("/api/media");
   const [form, setForm] = useState<ConsoleSettings | null>(null);
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const [channels, setChannels] = useState<Channel[] | null>(null);
@@ -172,6 +175,68 @@ export default function SettingsPage() {
         <button type="button" className="btn" onClick={save}>
           Save publishing settings
         </button>
+      </section>
+
+      <section className="card space-y-4">
+        <div>
+          <h2 className="text-base font-semibold text-stone-900">Photos and graphics</h2>
+          <p className="mt-1 text-sm text-stone-500">
+            Event photos for posts. Upload only photos the people in them agreed to. Location and camera data are removed on upload. Files stay on this computer in data/media.
+          </p>
+        </div>
+        <MediaLibrary
+          items={library.data?.items ?? []}
+          run={async (fn, ok) => {
+            try {
+              const result = await fn();
+              if (ok) setMessage({ kind: "ok", text: ok });
+              await library.reload();
+              return result;
+            } catch (err) {
+              setMessage({ kind: "error", text: err instanceof Error ? err.message : "Something went wrong" });
+              return null;
+            }
+          }}
+        />
+        {library.data && !library.data.publicMedia ? (
+          <p className="rounded-lg bg-stone-50 px-3 py-2 text-xs text-stone-600">
+            Buffer can only attach images from a public https link. Until the console runs on a public address (set PUBLIC_MEDIA_BASE_URL), posts with an image go to Buffer as drafts and
+            you attach the image there using its Download button.
+          </p>
+        ) : null}
+        <div className="border-t border-stone-100 pt-4">
+          <span className="label">Graphic colours</span>
+          <div className="flex flex-wrap items-end gap-4">
+            {(
+              [
+                ["brandBackground", "Background"],
+                ["brandAccent", "Accent"],
+                ["brandText", "Text"],
+              ] as const
+            ).map(([key, label]) => (
+              <label key={key} className="flex items-center gap-2 text-sm text-stone-700">
+                <input type="color" className="h-9 w-12 cursor-pointer rounded border border-stone-200 bg-white p-0.5" value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value.toUpperCase() })} />
+                {label}
+                <span className="font-mono text-xs text-stone-400">{form[key]}</span>
+              </label>
+            ))}
+            <div className="rounded-lg px-4 py-3" style={{ backgroundColor: form.brandBackground }}>
+              <div className="mb-1.5 h-1 w-8 rounded" style={{ backgroundColor: form.brandAccent }} />
+              <div className="text-sm font-semibold" style={{ color: form.brandText }}>
+                {profile.candidateName || "Candidate name"}
+              </div>
+              {profile.alias ? (
+                <div className="text-xs" style={{ color: form.brandAccent }}>
+                  “{profile.alias}”
+                </div>
+              ) : null}
+            </div>
+          </div>
+          <p className="mt-2 text-xs text-stone-500">Graphics carry only the candidate&apos;s name, the alias, the headline and the campaign line. No logos.</p>
+          <button type="button" className="btn mt-3" onClick={save}>
+            Save colours
+          </button>
+        </div>
       </section>
 
       <section className="card space-y-4">

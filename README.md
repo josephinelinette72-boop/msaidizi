@@ -6,7 +6,9 @@ The Kisumu Central campaign console. One screen does the job:
 - **Weekly plan.** Press **Plan the week** and the assistant proposes two posts a day (morning and evening) for the next seven days, 14 in all, grounded in the news feed and the imported research facts. Each post cites its sources. **Fill open slots** only fills the ones still empty.
 - **One approval queue.** Every post, from the news or the plan, waits in the same queue: **To review → Approved → In Buffer** (or **Rejected**). Approve, edit or reject inline. Approved posts go to the official Facebook Page through Buffer, as a Buffer draft or scheduled for their planned day.
 
-**Settings** has the candidate research import (with the facts view), the Buffer channel id and the posting mode. That is the whole app, behind a password.
+- **Photos and graphics.** Attach an event photo or a branded graphic to any post. **Suggest caption** looks at the photo (Gemini vision) and fits the text to it, using only facts from the post's sources. **Make graphic** renders a 1080 × 1080 or 1080 × 1350 card with the candidate's name, the "Bob CEO" alias, a headline and the campaign line.
+
+**Settings** has the candidate research import (with the facts view), the Buffer channel id, the posting mode, the photo library and the graphic colours. That is the whole app, behind a password.
 
 ## Setup
 
@@ -29,6 +31,14 @@ The UI never mentions keys or providers. When no provider can answer, it says *"
 
 `gemini-2.5-flash` is not used: Google has deprecated it for new projects. `gemini-3.8-flash` is also free but was timing out under load when this was built; set `LLM_MODEL=gemini-3.8-flash` to try it.
 
+## Photos, graphics and Buffer images
+
+- **Library** (Settings → Photos and graphics, or **Add image** on a post): JPG, PNG or WebP up to 8 MB. Each upload is decoded, rotated upright, scaled to at most 2048 px and re-encoded as JPEG with sharp, which drops all EXIF, GPS, XMP and IPTC data. Files live in `data/media/` (gitignored) with an index in `data/media.json`.
+- **Consent.** An upload needs the box *Everyone who can be recognised in this photo agreed to appear in the campaign's posts*. If the photo shows children, a second box confirms a parent's or guardian's consent, with a warning about naming children and close-ups. The server enforces both. Posts with a photo of children carry a review warning.
+- **Suggest caption** (`POST /api/posts/:id/caption`) sends the photo (as an `image_url` data URI, 1024 px) with the post, its cited sources and the candidate facts to a vision model: Gemini, or xAI if keyed; Groq's model cannot read images and is skipped. The photo is not a source: no headcounts, names, places, banners or party colours from the photo. The suggestion lists what it left out and flags any number not found in the material. Nothing is saved until you press **Use this caption**, and the post goes back to review.
+- **Graphics** (`POST /api/media/graphic`) are rendered on the server with `next/og` (satori + resvg) and the bundled Geist font. Templates: photo with overlay, photo above a colour panel, solid colour. The only text is the candidate's name, the alias, your headline (run through the guardrails) and "Campaign team of …". No logos or party branding. Colours are set in Settings.
+- **Buffer.** Buffer's API has no upload endpoint (`createPost` takes `assets: [{ image: { url, metadata: { altText } } }]` and fetches the file itself). With `PUBLIC_MEDIA_BASE_URL` set to the console's public https address, the outbox hands workflow 02 a link `…/media/<random token>.jpg` that is served without sign-in, but only while its post is approved or in Buffer. Without it (localhost), a post with an image always goes to Buffer as a draft, the card says so, and **Download image** saves the file to attach in Buffer.
+
 ## Guardrails (all in code)
 
 - **Human approval.** Approval is a signed-in console action with an "I checked every claim against its source" confirmation. Editing an approved post sends it back to review. n8n's token can only ingest news, fetch approved posts and report a Buffer result.
@@ -38,7 +48,7 @@ The UI never mentions keys or providers. When no provider can answer, it says *"
 - **No automated engagement.** No fake or supporter accounts, no auto likes, reshares or comments. Text that reads as a hidden supporter, mentions extra accounts or bots, spams, offers rewards or targets an ethnic or religious group is blocked. Critical wording next to another named person is blocked.
 - **No dummy data.** Nothing is seeded; every list starts empty.
 
-Checks: `npm run check:outreach` (guardrails, importer, queue flow, weekly plan dates, outbox modes, n8n auth, provider order). It uses a throwaway data folder.
+Checks: `npm run check:outreach` (guardrails, importer, queue flow, weekly plan dates, outbox modes, n8n auth, provider order, media consent, EXIF/GPS stripping, graphic sizes, image links and workflow 02's Buffer payload). It uses a throwaway data folder.
 
 ## CLI
 
@@ -55,3 +65,4 @@ npm run -s campaign -- check "text to run through the guardrails"
 - `data/` is gitignored. Keys live only in `.env.local` and `n8n/.env`.
 - The web app uses API keys on free tiers. It cannot use a consumer chat subscription.
 - The console's Buffer key, if set, is used only to list channels (read-only).
+- `/media/<token>` is the only public route besides login and the n8n token routes. It serves a file only while it is attached to an approved or sent post, under a random 128-bit name. Library photos are never public.

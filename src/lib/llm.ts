@@ -13,6 +13,8 @@ interface ProviderConfig {
   /** Free-tier tokens-per-minute ceiling. The request (prompt + reserved output) must fit under it. */
   tpmLimit?: number;
   reasoningLow?: boolean;
+  /** Accepts images (image_url data URIs) in Chat Completions. */
+  vision?: boolean;
 }
 
 const PROVIDERS: Record<Provider, ProviderConfig> = {
@@ -22,9 +24,10 @@ const PROVIDERS: Record<Provider, ProviderConfig> = {
     baseURL: "https://generativelanguage.googleapis.com/v1beta/openai/",
     defaultModel: "gemini-3.6-flash",
     backupModel: "gemini-3.5-flash-lite",
+    vision: true,
   },
   groq: { keyVar: "GROQ_API_KEY", baseURL: "https://api.groq.com/openai/v1", defaultModel: "openai/gpt-oss-120b", tpmLimit: 8000, reasoningLow: true },
-  xai: { keyVar: "XAI_API_KEY", baseURL: "https://api.x.ai/v1", defaultModel: "grok-4.7" },
+  xai: { keyVar: "XAI_API_KEY", baseURL: "https://api.x.ai/v1", defaultModel: "grok-4.7", vision: true },
 };
 const ORDER: Provider[] = ["gemini", "groq", "xai"];
 
@@ -50,6 +53,11 @@ export function llmAvailable(): boolean {
   return providerChain().length > 0;
 }
 
+/** True when a configured provider can read photos (Gemini, or xAI when keyed). */
+export function visionAvailable(): boolean {
+  return providerChain().some((name) => PROVIDERS[name].vision);
+}
+
 function jsonSchema(schema: z.ZodType): Record<string, unknown> {
   const json = z.toJSONSchema(schema) as Record<string, unknown>;
   delete json.$schema;
@@ -68,8 +76,9 @@ interface Attempt {
 }
 
 /** Every provider/model pair to try, in order: the primary model, its backup on the same provider, then the next provider. */
-export function attempts(): Attempt[] {
-  return providerChain().flatMap((provider) => {
+export function attempts(options: { vision?: boolean } = {}): Attempt[] {
+  const chain = options.vision ? providerChain().filter((name) => PROVIDERS[name].vision) : providerChain();
+  return chain.flatMap((provider) => {
     const first = modelFor(provider);
     const backup = PROVIDERS[provider].backupModel;
     return [{ provider, model: first }, ...(backup && backup !== first ? [{ provider, model: backup }] : [])];
@@ -86,7 +95,7 @@ async function callOnce<T>({ provider: name, model }: Attempt, options: Complete
   // Thinking models spend output tokens on reasoning first. Without a per-minute cap, leave them room.
   if (!config.tpmLimit) maxTokens = Math.max(maxTokens * 3, 8000);
   else {
-    const promptTokens = Math.ceil((system.length + options.user.length + JSON.stringify(schema).length) / 3.2);
+    const promptTokens = Math.ceil((system.length + options.user.length + JSON.stringify(schema).length) / 3.2) + (options.images?.length ?? 0) * 1300;
     maxTokens = Math.min(maxTokens, config.tpmLimit - 200 - promptTokens);
     if (maxTokens < 1200) throw new ProviderLimitError(`Prompt too large for ${name}'s free tier`);
   }
@@ -94,7 +103,9 @@ async function callOnce<T>({ provider: name, model }: Attempt, options: Complete
     model,
     messages: [
       { role: "system", content: system },
-      { role: "user", content: options.user },
+      options.images?.length
+        ? { role: "user", content: [{ type: "text", text: options.user }, ...options.images.map((url) => ({ type: "image_url" as const, image_url: { url } }))] }
+        : { role: "user", content: options.user },
     ],
     response_format: mode === "json_schema" ? { type: "json_schema", json_schema: { name: options.name, schema, strict: true } } : { type: "json_object" },
     temperature: 0.3,
@@ -118,6 +129,8 @@ export interface CompleteOptions<T> {
   user: string;
   schema: z.ZodType<T>;
   maxTokens?: number;
+  /** Images as data URIs (data:image/jpeg;base64,…). Only vision providers are tried. */
+  images?: string[];
 }
 
 /**
@@ -125,7 +138,7 @@ export interface CompleteOptions<T> {
  * If a provider rejects the strict schema, the same provider is retried once in plain JSON mode.
  */
 export async function completeJson<T>(options: CompleteOptions<T>): Promise<T> {
-  const plan = attempts();
+  const plan = attempts({ vision: Boolean(options.images?.length) });
   if (!plan.length) throw new NoProviderError();
   let last: unknown;
   for (const attempt of plan) {

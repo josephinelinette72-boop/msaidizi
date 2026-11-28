@@ -128,6 +128,8 @@ To change the queries or feeds, open workflow 01 → node **Build feed list**. T
    - **Buffer drafts** (default): every approved post lands in Buffer as a draft. Open Buffer, check it, and publish or schedule it yourself.
    - **Schedule on the planned day**: week-plan posts are scheduled in Buffer at the morning or evening time you set (defaults 08:00 and 18:00 EAT). Posts with no planned slot, or whose slot has passed, still go in as drafts. Nothing is ever published instantly. There are at most two scheduled posts a day.
 
+6. **Images.** Buffer fetches images from a public https link; its API has no upload. While the console runs on your PC (`localhost`), Buffer cannot reach it, so a post with an image goes to Buffer as a **draft** without the image: open the post in the console, press **Download image**, and attach it in Buffer's composer before you publish. Once the console is deployed on a public https address, set `PUBLIC_MEDIA_BASE_URL` in `.env.local` (for example `https://console.example.org`) and restart: images are then attached automatically and scheduling works for posts with images too.
+
 **If the Buffer API is not available to you.** Buffer has been moving to a new API and may restrict API access on some plans or accounts, so the key page may be missing or the key may be rejected (401/403). Nothing else breaks: in the queue's **Approved** tab press **Copy**, paste it into Buffer's composer or Facebook, then press **Posted by hand** so the queue stays accurate. You can switch off workflow 02.
 
 ## 5. Daily use
@@ -136,6 +138,8 @@ To change the queries or feeds, open workflow 01 → node **Build feed list**. T
 2. **News**: arrives after 06:30 EAT, with the daily brief at the top. Press **Draft post** on anything worth answering. Found something yourself? **Add article**, so it can be cited.
 3. **Review** each post: read it, open its sources, check the red (blocked) and amber (check this) notes, and open *Final text as it goes to Buffer* (it has the source links and "Posted by the campaign team of …"). **Edit** to change the words or the day, **Reject** to drop it, or **Approve** and tick *I checked every claim against its source*.
 4. Within about 10 minutes n8n sends approved posts to Buffer and they move to **In Buffer**.
+
+**Photos and graphics.** On any post, **Add image** picks from the library or uploads a new photo. Tick the consent box (and the guardian box if children are in it); location and camera data are removed on upload. **Suggest caption** looks at the photo and proposes text and alt text from the post's sources only; read it and press **Use this caption** or **Discard**. **Make graphic** builds a square or portrait card from a headline, with or without a photo. Changing the image sends an approved post back to review. Manage the library and the graphic colours in **Settings → Photos and graphics**.
 
 ## Guardrails
 
@@ -173,5 +177,7 @@ These are keyword and pattern checks. They catch the obvious breaches. **They do
 | An approved post never reaches Buffer | Workflow 02 must be published/Active. Check `BUFFER_API_KEY` in `n8n\.env` and the channel id in Settings. The post card shows the last Buffer error. After 3 failures it stops: press **Back to review**, approve again, or use Copy and post by hand. If the error is `Facebook posts require a type (post, story, or reel)`, re-import `02-buffer-push.json` (it must include `metadata.facebook.type`) and publish workflow 02 again. |
 | "Import the candidate profile in Settings first" | Run step 1's import. |
 | "Assistant is unavailable right now" | Both Gemini and Groq failed or have no key. The server log (`[llm] …`) says why. Wait a minute (free-tier limits) and try again. |
+| Post went to Buffer without its image | `PUBLIC_MEDIA_BASE_URL` is not set (or not https), which is expected on localhost. Press **Download image** on the post and attach it in Buffer. |
+| Buffer error about the image URL | Open `PUBLIC_MEDIA_BASE_URL/media/…` from the error in a private window. It must load without sign-in. The link only works while the post is approved or in Buffer. |
 | "Find in Buffer" says no channels | Connect the Facebook Page in Buffer first (step 4). |
 | Gemini model errors | Set `LLM_MODEL` to another current free Flash model (for example `gemini-3.8-flash`) and restart. |

@@ -59,6 +59,10 @@ export interface ConsoleSettings {
   /** Local times (EAT, HH:MM) for the two daily slots. */
   morningTime: string;
   eveningTime: string;
+  /** Colours for the branded graphics (#RRGGBB). */
+  brandBackground: string;
+  brandAccent: string;
+  brandText: string;
 }
 
 export interface CheckResult {

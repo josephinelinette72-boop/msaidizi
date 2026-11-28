@@ -31,5 +31,5 @@ function sameToken(cookie: string | undefined, expected: string) {
 }
 
 export const config = {
-  matcher: ["/((?!login|api/login|api/n8n|_next/static|_next/image|favicon.ico).*)"],
+  matcher: ["/((?!login|api/login|api/n8n|media/|_next/static|_next/image|favicon.ico).*)"],
 };

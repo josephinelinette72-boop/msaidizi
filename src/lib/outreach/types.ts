@@ -45,6 +45,10 @@ export interface QueuePost {
   title: string;
   body: string;
   sourceUrls: string[];
+  /** Photo or graphic from the media library shown with the post. */
+  mediaId?: string;
+  /** Image description for screen readers. Sent to Buffer as the image alt text. */
+  altText?: string;
   status: PostStatus;
   approvedAt?: string;
   /** Set when n8n fetches the post. Stops it being handed out twice. */
@@ -53,6 +57,8 @@ export interface QueuePost {
   lastError?: string;
   bufferPostId?: string;
   bufferMode?: "draft" | "schedule";
+  /** How the image reached Buffer: attached by URL, or left for a person to add by hand (no public media URL). */
+  imageDelivery?: "attached" | "manual";
   sentAt?: string;
   sentManually?: boolean;
 }

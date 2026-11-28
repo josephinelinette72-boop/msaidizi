@@ -17,7 +17,21 @@ const EMPTY_PROFILE: CampaignProfile = {
   verifiedFacts: [],
 };
 
-export const DEFAULT_SETTINGS: ConsoleSettings = { bufferChannelId: "", postingMode: "draft", morningTime: "08:00", eveningTime: "18:00" };
+// Neutral defaults for the branded graphics. No party colours; the team can change them in Settings.
+export const DEFAULT_SETTINGS: ConsoleSettings = {
+  bufferChannelId: "",
+  postingMode: "draft",
+  morningTime: "08:00",
+  eveningTime: "18:00",
+  brandBackground: "#123B4A",
+  brandAccent: "#F2B544",
+  brandText: "#FFFFFF",
+};
+
+/** Absolute path inside the data folder (for binary files such as media). */
+export function dataPath(...parts: string[]) {
+  return path.join(/*turbopackIgnore: true*/ DATA_DIR, ...parts);
+}
 
 export async function writeJson(fileName: string, data: unknown) {
   await mkdir(DATA_DIR, { recursive: true });
@@ -59,6 +73,9 @@ export function normalizeSettings(stored: Partial<ConsoleSettings> & { postTime?
     postingMode: stored.postingMode ?? DEFAULT_SETTINGS.postingMode,
     morningTime: stored.morningTime ?? DEFAULT_SETTINGS.morningTime,
     eveningTime: stored.eveningTime ?? stored.postTime ?? DEFAULT_SETTINGS.eveningTime,
+    brandBackground: stored.brandBackground ?? DEFAULT_SETTINGS.brandBackground,
+    brandAccent: stored.brandAccent ?? DEFAULT_SETTINGS.brandAccent,
+    brandText: stored.brandText ?? DEFAULT_SETTINGS.brandText,
   };
 }
 

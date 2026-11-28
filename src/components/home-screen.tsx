@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { CopyButton } from "@/components/copy-button";
+import { PostImage } from "@/components/media";
+import type { MediaItem } from "@/lib/media/types";
 import { formatDay, formatWhen, hostOf } from "@/components/format";
 import { sendJson, useJson } from "@/components/use-json";
 import { PLAN_SLOTS, SLOT_LABEL, slotKey, slotOf, type PlanSlot } from "@/lib/outreach/slots";
@@ -18,6 +20,9 @@ interface HomeData {
   alias: string | null;
   factCount: number;
   assistantReady: boolean;
+  visionReady: boolean;
+  media: MediaItem[];
+  publicMedia: boolean;
   posting: { mode: "draft" | "schedule"; channelSet: boolean; morningTime: string; eveningTime: string };
   brief: NewsBrief | null;
   news: NewsItem[];
@@ -158,6 +163,7 @@ export function HomeScreen() {
                   {post ? (
                     <>
                       <span className="mt-1 line-clamp-2 text-sm font-medium leading-snug text-stone-800">{post.title}</span>
+                      {post.mediaId ? <span className="mt-1 text-[11px] font-medium text-stone-400">With image</span> : null}
                       <span className={`mt-auto inline-flex w-fit rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ${STATUS_STYLE[post.status]}`}>{STATUS_LABEL[post.status]}</span>
                     </>
                   ) : (
@@ -191,7 +197,7 @@ export function HomeScreen() {
             </div>
           </div>
           {shown.length ? (
-            shown.map((post) => <PostCard key={post.id} post={post} days={data.days} highlight={focus === post.id} run={run} />)
+            shown.map((post) => <PostCard key={post.id} post={post} days={data.days} highlight={focus === post.id} run={run} data={data} />)
           ) : (
             <div className="card text-center text-sm text-stone-500">
               {tab === "pending" ? "Nothing to review. Plan the week or draft a post from the news." : "Nothing here yet."}
@@ -307,7 +313,7 @@ function NewsColumn({
   );
 }
 
-function PostCard({ post, days, highlight, run }: { post: Checked; days: string[]; highlight: boolean; run: Run }) {
+function PostCard({ post, days, highlight, run, data }: { post: Checked; days: string[]; highlight: boolean; run: Run; data: HomeData }) {
   const [editing, setEditing] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [checked, setChecked] = useState(false);
@@ -375,6 +381,8 @@ function PostCard({ post, days, highlight, run }: { post: Checked; days: string[
           <p className="mt-1.5 whitespace-pre-wrap text-sm leading-relaxed text-stone-700">{post.body}</p>
         </div>
       )}
+
+      {!editing ? <PostImage post={post} media={data.media} visionReady={data.visionReady} publicMedia={data.publicMedia} run={run} /> : null}
 
       <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs">
         <span className="font-semibold text-stone-500">Sources</span>

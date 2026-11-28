@@ -200,3 +200,77 @@ export async function proposeWeek(): Promise<{ added: QueuePost[]; skipped: Plan
   await addPosts(added);
   return { added, skipped: slots.filter((item) => !filled.has(slotKey(item.day, item.slot))) };
 }
+
+const CaptionOut = z
+  .object({
+    photoDescription: z.string().describe("What can be seen, in general terms: setting, activity, objects. No names, no counts, no place names."),
+    altText: z.string().describe("Alt text for screen readers, max 25 words, same rules"),
+    body: z.string().describe("The post text, written to go with the photo"),
+    sources: z.array(z.string()).describe("Source ids (N1, S3…) that back the claims in the body"),
+    leftOut: z.array(z.string()).describe("Details seen in the photo that were left out because no source backs them (e.g. a banner text, a crowd size)"),
+  })
+  .strict();
+
+export interface CaptionSuggestion {
+  photoDescription: string;
+  altText: string;
+  body: string;
+  sourceUrls: string[];
+  leftOut: string[];
+  /** Numbers in the suggestion that appear nowhere in the post, its sources or the facts. Probably read off the photo. */
+  unsupportedNumbers: string[];
+}
+
+const VISION_RULES = [
+  "PHOTO RULES (binding): the photo shows what the post is about, but it is NOT a source. Describe it only in general terms (for example \"residents queueing at a health tent\").",
+  "Never state a headcount, crowd size, number of patients, a person's name or identity, a place or venue name, a date, or an organisation from the photo. Only use those if they are in the SOURCES or CANDIDATE FACTS. Do not guess who anyone is, including the candidate.",
+  "Do not read banners, signs, logos or party colours into the post. Never mention a political party.",
+  "If a child can be seen, do not describe the child individually.",
+  "Keep every claim from the current post text that the sources back. Remove nothing the team wrote unless it breaks a rule.",
+].join("\n");
+
+const numbersIn = (text: string) => text.match(/\d[\d,.]*\d|\d/g)?.map((n) => n.replace(/[,.]$/, "")) ?? [];
+
+/**
+ * Suggests a caption for a post's photo with a vision model. Nothing is saved: the team reviews the suggestion
+ * and applies it, and the post goes back through approval like any edit.
+ */
+export async function suggestCaption(input: { post: QueuePost; image: string }): Promise<CaptionSuggestion> {
+  const profile = await getProfile();
+  requireProfile(profile);
+  const cited = new Set(input.post.sourceUrls.map(normalizeUrl));
+  const news = (await listNews()).filter((item) => cited.has(normalizeUrl(item.url)));
+  const table = new SourceTable();
+  const newsText = news.length ? table.news(news) : "(no news item: the post cites research only)";
+  const factsText = table.facts(profile);
+  const out = await completeJson({
+    name: "caption",
+    system: `${HOUSE_RULES}\n${VISION_RULES}\nTask: the team attached the photo to this post. Adjust the post text so it reads as a caption for this photo: open with one short line that sets the scene in general terms (what kind of moment it shows), then keep the sourced content, trimmed to fit 50 to 110 words. Then write alt text. The photo can set the scene; every fact must still come from the material.`,
+    user: [
+      candidateLine(profile),
+      "CURRENT POST (written by the team, already reviewed against its sources):",
+      `<data>Title: ${input.post.title}\n${input.post.body}</data>`,
+      "SOURCES THE POST CITES:",
+      `<data>${newsText}</data>`,
+      "CANDIDATE FACTS (verified, with source ids):",
+      `<data>${factsText}</data>`,
+    ].join("\n"),
+    schema: CaptionOut,
+    images: [input.image],
+  });
+  const body = out.body.trim();
+  if (!body) throw new Error("The assistant could not write a caption for this photo. Try again.");
+  const material = [input.post.title, input.post.body, newsText, factsText].join("\n");
+  const allowed = new Set(numbersIn(material));
+  const unsupportedNumbers = [...new Set(numbersIn(`${body} ${out.altText}`).filter((n) => !allowed.has(n)))];
+  // The post keeps the sources it already cites; the model can only add ones it was shown.
+  const sourceUrls = [...new Set([...input.post.sourceUrls, ...(await table.resolve(out.sources))])];
+  return {
+    photoDescription: out.photoDescription.trim(),
+    altText: out.altText.trim().slice(0, 250),
+    body,
+    sourceUrls,
+    leftOut: out.leftOut.map((line) => line.trim()).filter(Boolean).slice(0, 6),
+    unsupportedNumbers,
+  };
+}

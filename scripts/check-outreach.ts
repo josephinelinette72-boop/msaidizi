@@ -198,6 +198,89 @@ async function main() {
   const twins = (await queue.claimOutbox()).filter((p) => p.id === (twinA as { id: string }).id || p.id === (twinB as { id: string }).id);
   ok("outbox schedules at most one post per slot; a collision goes in as a draft", twins.filter((p) => p.mode === "schedule").length === 1 && twins.filter((p) => p.mode === "draft" && p.dueAt === null).length === 1);
 
+  // Media library: consent, metadata stripping, graphics, attachment and the Buffer image link.
+  const sharp = (await import("sharp")).default;
+  const media = await import("../src/lib/media/store");
+  const { renderGraphic } = await import("../src/lib/media/render");
+  const { dataPath } = await import("../src/lib/store");
+  const yes = { identifiablePeople: true, childrenPresent: false, guardianConsent: false };
+  const tagged = await sharp({ create: { width: 640, height: 400, channels: 3, background: "#4a7a5a" } })
+    .withExif({ IFD0: { Make: "TestCam" }, IFD3: { GPSLatitudeRef: "S", GPSLatitude: "0/1 5/1 0/1", GPSLongitudeRef: "E", GPSLongitude: "34/1 45/1 0/1" } })
+    .withMetadata({ orientation: 6 })
+    .jpeg()
+    .toBuffer();
+  ok("test photo starts with EXIF, GPS and a rotation", Boolean((await sharp(tagged).metadata()).exif) && tagged.includes("TestCam") && (await sharp(tagged).metadata()).orientation === 6);
+  await throws("upload needs the consent checkbox", () => media.addPhoto({ data: tagged, mime: "image/jpeg", consent: { ...yes, identifiablePeople: false } }), /recognised/);
+  await throws("children need a guardian's consent", () => media.addPhoto({ data: tagged, mime: "image/jpeg", consent: { ...yes, childrenPresent: true } }), /guardian/);
+  await throws("a non-image file is refused", () => media.addPhoto({ data: Buffer.from("not an image at all"), consent: yes }), /not a JPG/);
+  await throws("a GIF is refused by type", () => media.addPhoto({ data: tagged, mime: "image/gif", consent: yes }), /Only JPG/);
+  await throws("an oversized upload is refused", () => media.addPhoto({ data: Buffer.alloc(9 * 1024 * 1024), mime: "image/jpeg", consent: yes }), /larger than/);
+  const photo = await media.addPhoto({ data: tagged, mime: "image/jpeg", originalName: "camp.jpg", consent: yes });
+  const cleaned = await sharp(readFileSync(dataPath("media", photo.file))).metadata();
+  ok("upload strips EXIF and GPS", !cleaned.exif && !cleaned.xmp && !cleaned.iptc && !readFileSync(dataPath("media", photo.file)).includes("TestCam"));
+  ok("upload applies the camera rotation", photo.width === 400 && photo.height === 640, `${photo.width}x${photo.height}`);
+  ok("upload is stored under data/media", existsSync(dataPath("media", photo.file)) && existsSync(dataPath("media", photo.thumb)) && dataPath("media", photo.file).startsWith(process.env.CAMPAIGN_DATA_DIR!));
+  const kids = await media.addPhoto({ data: tagged, mime: "image/jpeg", consent: { identifiablePeople: true, childrenPresent: true, guardianConsent: true } });
+  ok("children photo records guardian consent", kids.consent.childrenPresent && kids.consent.guardianConsent);
+
+  const colors = { background: "#123B4A", accent: "#F2B544", text: "#FFFFFF" };
+  for (const template of ["photo-overlay", "photo-split", "solid"] as const) {
+    for (const size of ["square", "portrait"] as const) {
+      const rendered = await renderGraphic({ template, size, headline: "Medical camp in Nyalenda", candidateName: name, alias: profile.alias, photo: readFileSync(dataPath("media", photo.file)), colors });
+      const meta = await sharp(rendered.png).metadata();
+      const want = size === "square" ? [1080, 1080] : [1080, 1350];
+      ok(`graphic ${template} ${size} renders at ${want.join("x")}`, meta.format === "png" && meta.width === want[0] && meta.height === want[1], `${meta.width}x${meta.height}`);
+    }
+  }
+  await throws("a photo template needs a photo", () => renderGraphic({ template: "photo-overlay", size: "square", headline: "x", candidateName: name, colors }), /photo/);
+
+  await saveSettings({ postingMode: "schedule" });
+  const withImage = post({ origin: "plan", plannedFor: planDays()[1], slot: "morning", body: "A civil post with a photo. What do you think?", sourceUrls: [firstSource] });
+  await queue.addPosts([withImage]);
+  const imgId = (withImage as { id: string }).id;
+  await queue.approvePost(imgId, true);
+  const attachedPost = await queue.editPost(imgId, { mediaId: photo.id });
+  ok("attaching an image sends an approved post back to review", attachedPost.status === "pending" && attachedPost.mediaId === photo.id);
+  ok("missing alt text is a warning", (await queue.checkPost(attachedPost)).checks.warnings.some((w) => /alt text/.test(w)));
+  await queue.editPost(imgId, { altText: "Residents waiting at a health tent" });
+  await throws("an attached image cannot be deleted", () => media.deleteMedia(photo.id), /attached/);
+  ok("a library photo is not public", (await media.findPublicMedia(`${photo.publicToken}.jpg`)) === null);
+  await queue.approvePost(imgId, true);
+  ok("an approved post's image is public by token", (await media.findPublicMedia(`${photo.publicToken}.jpg`))?.id === photo.id);
+  ok("public route refuses odd names", (await media.findPublicMedia(`../${photo.publicToken}.jpg`)) === null && (await media.findPublicMedia(`${photo.id}.jpg`)) === null);
+  delete process.env.PUBLIC_MEDIA_BASE_URL;
+  const manual = (await queue.claimOutbox()).find((p) => p.id === imgId);
+  ok("no public base: no image link, a note, and a draft even in schedule mode", manual?.image === null && Boolean(manual?.imageNote) && manual?.mode === "draft" && manual.dueAt === null);
+  ok("the post records that the image needs attaching by hand", (await store.listQueue()).find((p) => p.id === imgId)?.imageDelivery === "manual");
+  await queue.recordPushResult(imgId, { ok: false, error: "simulated" });
+  process.env.PUBLIC_MEDIA_BASE_URL = "http://insecure.example";
+  ok("an http base URL is ignored", media.publicMediaBase() === null);
+  process.env.PUBLIC_MEDIA_BASE_URL = "https://console.example.org/";
+  const linked = (await queue.claimOutbox()).find((p) => p.id === imgId);
+  ok("public base: outbox carries the image link and alt text", linked?.image?.url === `https://console.example.org/media/${photo.publicToken}.jpg` && linked.image.altText === "Residents waiting at a health tent" && linked.imageNote === null);
+  ok("public base: the post can be scheduled", linked?.mode === "schedule" && Boolean(linked.dueAt));
+  delete process.env.PUBLIC_MEDIA_BASE_URL;
+
+  const kidPost = post({ body: "A civil post. What do you think?", sourceUrls: [firstSource], mediaId: kids.id, altText: "People at an event" });
+  ok("a photo with children shows a warning at review", (await queue.checkPost(kidPost)).checks.warnings.some((w) => /children/i.test(w)));
+  ok("a missing image blocks the post", !(await queue.checkPost(post({ body: "A civil post.", sourceUrls: [firstSource], mediaId: crypto.randomUUID() }))).checks.ok);
+  const partyCard = await renderGraphic({ template: "solid", size: "square", headline: "Vote ODM", candidateName: name, colors });
+  const partyItem = await media.addGraphic({ png: partyCard.png, width: 1080, height: 1080, consent: photo.consent, graphic: { template: "solid", size: "square", headline: "Vote ODM" } });
+  const partyCheck = await queue.checkPost(post({ body: "A civil post.", sourceUrls: [firstSource], mediaId: partyItem.id, altText: "Card" }));
+  ok("text printed on a graphic gets the guardrails too", !partyCheck.checks.ok && partyCheck.checks.blocking.some((b) => /Graphic text/.test(b)));
+  await media.deleteMedia(partyItem.id);
+  ok("an unattached graphic can be deleted", !(await media.listMedia()).some((item) => item.id === partyItem.id) && !existsSync(dataPath("media", partyItem.file)));
+
+  // Workflow 02 sends the image as assets.image.url and keeps its id and the Facebook post type.
+  const workflow = JSON.parse(readFileSync(path.resolve("n8n/workflows/02-buffer-push.json"), "utf8"));
+  ok("workflow 02 keeps its id", workflow.id === "SmlFb6iFTujEXHd2");
+  const build = workflow.nodes.find((n: { name: string }) => n.name === "Build Buffer request").parameters.jsCode as string;
+  const runBuild = new Function("$input", "$env", build) as (input: unknown, env: unknown) => { json: { payload: { variables: { input: Record<string, unknown> } } } }[];
+  const built = runBuild({ all: () => [linked, manual].map((json) => ({ json })) }, {}).map((item) => item.json.payload.variables.input);
+  ok("workflow 02 keeps metadata.facebook.type = post", built.every((input) => JSON.stringify(input.metadata) === JSON.stringify({ facebook: { type: "post" } })));
+  ok("workflow 02 attaches the image by URL with alt text", JSON.stringify(built[0].assets) === JSON.stringify([{ image: { url: linked!.image!.url, metadata: { altText: "Residents waiting at a health tent" } } }]));
+  ok("workflow 02 sends no assets without a link, as a draft", Array.isArray(built[1].assets) && (built[1].assets as unknown[]).length === 0 && built[1].saveToDraft === true);
+
   // n8n auth.
   const { n8nAuth } = await import("../src/lib/outreach/n8n-auth");
   ok("n8n route rejects a missing token", n8nAuth(new Request("http://x/api/n8n/outbox"))?.status === 401);
@@ -222,6 +305,12 @@ async function main() {
   ok("LLM_PROVIDER=groq selects groq", llm.primaryProvider() === "groq");
   delete process.env.GROQ_API_KEY;
   ok("no keys: assistant reported unavailable", !llm.llmAvailable());
+  process.env.GROQ_API_KEY = "test";
+  ok("groq alone cannot read photos", !llm.visionAvailable() && llm.attempts({ vision: true }).length === 0);
+  process.env.GEMINI_API_KEY = "test";
+  ok("photo captions only go to vision models (gemini, not groq)", llm.visionAvailable() && llm.attempts({ vision: true }).every((a) => a.provider === "gemini"));
+  delete process.env.GROQ_API_KEY;
+  delete process.env.GEMINI_API_KEY;
 
   const { UNAVAILABLE_MESSAGE, llmFailureResponse, NoProviderError } = await import("../src/lib/errors");
   ok("public unavailable message does not mention keys", !/api key|GROQ|GEMINI|XAI|\.env/i.test(UNAVAILABLE_MESSAGE));
