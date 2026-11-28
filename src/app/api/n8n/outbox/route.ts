@@ -1,5 +1,5 @@
 import { connection } from "next/server";
-import { claimOutbox } from "@/lib/outreach/drafts";
+import { claimOutbox } from "@/lib/outreach/queue";
 import { fail } from "@/lib/outreach/http";
 import { n8nAuth } from "@/lib/outreach/n8n-auth";
 

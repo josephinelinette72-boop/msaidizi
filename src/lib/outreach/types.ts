@@ -1,13 +1,7 @@
-export const DRAFT_STATUSES = ["draft", "approved", "sent_to_buffer"] as const;
-export const SHAREPACK_STATUSES = ["draft", "approved"] as const;
-export const FLAG_CATEGORIES = ["question", "rumour", "complaint", "praise", "abuse", "other"] as const;
-export const FLAG_STATUSES = ["open", "handled"] as const;
+export const POST_STATUSES = ["pending", "approved", "sent", "rejected"] as const;
 export const RELEVANCE = ["candidate", "constituency", "issue", "other"] as const;
 
-export type DraftStatus = (typeof DRAFT_STATUSES)[number];
-export type SharePackStatus = (typeof SHAREPACK_STATUSES)[number];
-export type FlagCategory = (typeof FLAG_CATEGORIES)[number];
-export type FlagStatus = (typeof FLAG_STATUSES)[number];
+export type PostStatus = (typeof POST_STATUSES)[number];
 export type Relevance = (typeof RELEVANCE)[number];
 
 export interface NewsItem {
@@ -34,16 +28,20 @@ export interface NewsBrief {
   runId?: string;
 }
 
-export interface OutreachDraft {
+/** One post in the single approval queue: pending → approved → sent (or rejected). */
+export interface QueuePost {
   id: string;
   createdAt: string;
   updatedAt: string;
+  /** news: drafted from one news item. plan: part of the weekly content plan. */
+  origin: "news" | "plan";
+  newsItemId?: string;
+  /** EAT date (YYYY-MM-DD) the post is planned for. Plan posts always have one. */
+  plannedFor?: string;
   title: string;
   body: string;
   sourceUrls: string[];
-  status: DraftStatus;
-  origin: "human" | "ai";
-  scheduledFor?: string;
+  status: PostStatus;
   approvedAt?: string;
   /** Set when n8n fetches the post. Stops it being handed out twice. */
   claimedAt?: string;
@@ -53,34 +51,4 @@ export interface OutreachDraft {
   bufferMode?: "draft" | "schedule";
   sentAt?: string;
   sentManually?: boolean;
-}
-
-export interface ShareItem {
-  id: string;
-  text: string;
-  sourceUrls: string[];
-}
-
-export interface SharePack {
-  id: string;
-  date: string;
-  createdAt: string;
-  status: SharePackStatus;
-  posts: ShareItem[];
-  talkingPoints: ShareItem[];
-  approvedAt?: string;
-}
-
-export interface CommentFlag {
-  id: string;
-  batchId: string;
-  createdAt: string;
-  /** Comment text only. No names. Phone numbers, emails and @mentions are stripped before storing. */
-  text: string;
-  category: FlagCategory;
-  flagged: boolean;
-  rationale: string;
-  suggestedReply?: string;
-  replyChecks?: { blocking: string[]; warnings: string[] };
-  status: FlagStatus;
 }

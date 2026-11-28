@@ -1,6 +1,6 @@
 import { connection } from "next/server";
 import { z } from "zod";
-import { recordPushResult } from "@/lib/outreach/drafts";
+import { recordPushResult } from "@/lib/outreach/queue";
 import { fail, readBody } from "@/lib/outreach/http";
 import { n8nAuth } from "@/lib/outreach/n8n-auth";
 
@@ -17,8 +17,8 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   const parsed = bodySchema.safeParse(await readBody(request));
   if (!parsed.success) return fail(parsed.error);
   try {
-    const draft = await recordPushResult(id, parsed.data);
-    return Response.json({ id: draft.id, status: draft.status });
+    const post = await recordPushResult(id, parsed.data);
+    return Response.json({ id: post.id, status: post.status });
   } catch (error) {
     return fail(error, 404);
   }

@@ -1,193 +1,260 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import type { CampaignProfile } from "@/lib/types";
+import { formatWhen, hostOf } from "@/components/format";
+import { sendJson, useJson } from "@/components/use-json";
+import type { ConsoleSettings, ProfileContentRules, SourcedFact, WithheldFact } from "@/lib/types";
 
-const EMPTY: CampaignProfile = {
-  candidateName: "",
-  party: "",
-  slogan: "",
-  pledges: [],
-  tone: "",
-  verifiedFacts: [],
-};
+interface SettingsData {
+  settings: ConsoleSettings;
+  profile: {
+    candidateName: string;
+    alias: string | null;
+    facebookPage: string | null;
+    importedAt: string | null;
+    facts: SourcedFact[];
+    sources: { id: string; url: string }[];
+    withheld: WithheldFact[];
+    notes: string[];
+    contentRules: ProfileContentRules | null;
+  };
+  bufferLookup: boolean;
+}
+
+interface Channel {
+  id: string;
+  name: string;
+  service: string;
+  organization: string;
+}
+
+async function readJsonFile(file: FormDataEntryValue | null, label: string): Promise<unknown> {
+  if (!(file instanceof File) || file.size === 0) return undefined;
+  try {
+    return JSON.parse(await file.text());
+  } catch {
+    throw new Error(`${label} is not valid JSON.`);
+  }
+}
 
 export default function SettingsPage() {
-  const [profile, setProfile] = useState<CampaignProfile>(EMPTY);
-  const [pledges, setPledges] = useState("");
-  const [facts, setFacts] = useState("");
-  const [error, setError] = useState("");
-  const [saved, setSaved] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [importMsg, setImportMsg] = useState("");
+  const { data, error, reload } = useJson<SettingsData>("/api/settings");
+  const [form, setForm] = useState<ConsoleSettings | null>(null);
+  const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+  const [channels, setChannels] = useState<Channel[] | null>(null);
+  const [loadingChannels, setLoadingChannels] = useState(false);
+  const [importing, setImporting] = useState(false);
 
   useEffect(() => {
-    let alive = true;
-    fetch("/api/profile", { cache: "no-store" })
-      .then(async (response) => {
-        const body = (await response.json()) as { profile?: CampaignProfile; error?: string };
-        if (!response.ok) throw new Error(body.error ?? "Could not load the profile");
-        if (!alive || !body.profile) return;
-        setProfile(body.profile);
-        setPledges(body.profile.pledges.join("\n"));
-        setFacts(body.profile.verifiedFacts.join("\n"));
-      })
-      .catch((err: unknown) => {
-        if (alive) setError(err instanceof Error ? err.message : "Could not load the profile");
-      })
-      .finally(() => {
-        if (alive) setLoading(false);
-      });
-    return () => {
-      alive = false;
-    };
-  }, []);
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (data && !form) setForm(data.settings);
+  }, [data, form]);
+
+  if (!data || !form) return <p className="text-sm text-stone-500">{error || "Loading…"}</p>;
+  const { profile } = data;
+
+  async function save() {
+    try {
+      await sendJson("/api/settings", "PUT", form);
+      setMessage({ kind: "ok", text: "Settings saved." });
+      await reload();
+    } catch (err) {
+      setMessage({ kind: "error", text: err instanceof Error ? err.message : "Could not save" });
+    }
+  }
+
+  async function loadChannels() {
+    setLoadingChannels(true);
+    try {
+      const body = await sendJson<{ channels: Channel[] }>("/api/settings/buffer-channels", "GET");
+      setChannels(body.channels);
+    } catch (err) {
+      setMessage({ kind: "error", text: err instanceof Error ? err.message : "Could not load channels" });
+    } finally {
+      setLoadingChannels(false);
+    }
+  }
 
   async function importResearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setImportMsg("");
-    const form = new FormData(event.currentTarget);
-    const md = form.get("markdown");
-    const json = form.get("sources");
+    const formData = new FormData(event.currentTarget);
+    const md = formData.get("markdown");
     if (!(md instanceof File) || md.size === 0) {
-      setImportMsg("Choose the research .md file.");
+      setMessage({ kind: "error", text: "Choose the research .md file." });
       return;
     }
-    let sources: unknown = [];
-    if (json instanceof File && json.size > 0) {
-      try {
-        sources = JSON.parse(await json.text());
-      } catch {
-        setImportMsg("sources.json is not valid JSON.");
-        return;
-      }
+    setImporting(true);
+    try {
+      const sources = (await readJsonFile(formData.get("sources"), "sources.json")) ?? [];
+      const decisions = await readJsonFile(formData.get("decisions"), "user-decisions.json");
+      const body = await sendJson<{ counts: Record<string, number> }>("/api/profile/import", "POST", { markdown: await md.text(), sources, decisions });
+      setMessage({ kind: "ok", text: `Imported ${body.counts.facts} facts from ${body.counts.sources} sources. ${body.counts.withheld} withheld by the content rules.` });
+      await reload();
+    } catch (err) {
+      setMessage({ kind: "error", text: err instanceof Error ? err.message : "Import failed" });
+    } finally {
+      setImporting(false);
     }
-    let decisions: unknown;
-    const dec = form.get("decisions");
-    if (dec instanceof File && dec.size > 0) {
-      try {
-        decisions = JSON.parse(await dec.text());
-      } catch {
-        setImportMsg("user-decisions.json is not valid JSON.");
-        return;
-      }
-    }
-    const response = await fetch("/api/profile/import", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ markdown: await md.text(), sources, decisions }),
-    });
-    const body = (await response.json().catch(() => ({}))) as { error?: string; profile?: CampaignProfile; counts?: Record<string, number> };
-    if (!response.ok || !body.profile) {
-      setImportMsg(body.error ?? "Import failed");
-      return;
-    }
-    setProfile(body.profile);
-    setPledges(body.profile.pledges.join("\n"));
-    setFacts(body.profile.verifiedFacts.join("\n"));
-    setImportMsg(`Imported ${body.counts?.facts ?? 0} facts, ${body.counts?.pledges ?? 0} pledges and ${body.counts?.sources ?? 0} sources. ${body.counts?.withheld ?? 0} claims were withheld by the content rules and ${body.counts?.unsourced ?? 0} notes had no usable source.`);
   }
 
-  async function onSubmit(event: FormEvent) {
-    event.preventDefault();
-    setError("");
-    setSaved("");
-    const next = {
-      ...profile,
-      pledges: pledges.split("\n").map((line) => line.trim()).filter(Boolean),
-      verifiedFacts: facts.split("\n").map((line) => line.trim()).filter(Boolean),
-    };
-    const response = await fetch("/api/profile", {
-      method: "PUT",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(next),
-    });
-    const body = (await response.json().catch(() => ({}))) as { error?: string; profile?: CampaignProfile };
-    if (!response.ok || !body.profile) {
-      setError(body.error ?? "Could not save");
-      return;
-    }
-    setProfile(body.profile);
-    setSaved("Profile saved.");
-  }
-
-  if (loading) return <p className="text-sm">Loading the profile…</p>;
+  const rules = profile.contentRules;
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
-    <form onSubmit={importResearch} className="card space-y-3">
-      <h2 className="text-lg font-semibold">Import candidate research</h2>
-      <p className="text-sm text-stone-600">
-        Load the research notes (.md) and sources.json. Only lines with a real source become verified facts. Nothing is invented, and drafts can only use sourced facts.
-        {profile.importedAt ? ` Last imported ${new Date(profile.importedAt).toLocaleString("en-GB", { timeZone: "Africa/Nairobi" })} EAT.` : " Nothing imported yet."}
-      </p>
-      <input className="input" type="file" name="markdown" accept=".md,.markdown,text/markdown,text/plain" />
-      <input className="input" type="file" name="sources" accept=".json,application/json" />
-      <label className="block text-xs text-stone-600">
-        Content decisions (user-decisions.json, optional)
-        <input className="input mt-1" type="file" name="decisions" accept=".json,application/json" />
-      </label>
-      {importMsg ? <p className="text-sm text-brand-800">{importMsg}</p> : null}
-      <button className="btn" type="submit">Import</button>
-      {(profile.withheld?.length ?? 0) > 0 ? (
-        <details className="text-sm">
-          <summary className="cursor-pointer">{profile.withheld?.length} claims withheld by your content rules (never shown to the AI)</summary>
-          <ul className="mt-2 list-disc space-y-1 pl-5 text-stone-700">
-            {profile.withheld?.map((item) => (
-              <li key={item.text}>
-                {item.text} <span className="text-xs text-stone-500">({item.reason})</span>
-              </li>
-            ))}
-          </ul>
-        </details>
+      <h1 className="text-2xl font-semibold tracking-tight text-stone-900">Settings</h1>
+
+      {message ? (
+        <div className={`rounded-xl px-4 py-3 text-sm ring-1 ${message.kind === "ok" ? "bg-brand-50 text-brand-900 ring-brand-100" : "bg-red-50 text-red-800 ring-red-200"}`}>{message.text}</div>
       ) : null}
-      {(profile.unsourcedNotes?.length ?? 0) > 0 ? (
-        <details className="text-sm">
-          <summary className="cursor-pointer">{profile.unsourcedNotes?.length} unsourced notes (not usable until sourced)</summary>
-          <ul className="mt-2 list-disc space-y-1 pl-5 text-stone-700">
-            {profile.unsourcedNotes?.map((note) => (
-              <li key={note}>{note}</li>
+
+      <section className="card space-y-4">
+        <div>
+          <h2 className="text-base font-semibold text-stone-900">Publishing</h2>
+          <p className="mt-1 text-sm text-stone-500">Approved posts go to the official Facebook Page through Buffer. Nothing is posted without your approval.</p>
+        </div>
+        <label className="block">
+          <span className="label">Buffer channel id (Facebook Page)</span>
+          <div className="flex gap-2">
+            <input className="input font-mono" value={form.bufferChannelId} placeholder="e.g. 65f0c1…" onChange={(e) => setForm({ ...form, bufferChannelId: e.target.value })} />
+            {data.bufferLookup ? (
+              <button type="button" className="btn-ghost shrink-0" onClick={loadChannels} disabled={loadingChannels}>
+                {loadingChannels ? "Loading…" : "Find in Buffer"}
+              </button>
+            ) : null}
+          </div>
+        </label>
+        {channels ? (
+          channels.length ? (
+            <ul className="divide-y divide-stone-100 rounded-lg border border-stone-200 text-sm">
+              {channels.map((channel) => (
+                <li key={channel.id} className="flex items-center justify-between gap-3 px-3 py-2">
+                  <span>
+                    {channel.name} <span className="text-stone-400">· {channel.service}</span>
+                  </span>
+                  <button type="button" className="text-xs font-semibold text-brand-700 hover:underline" onClick={() => setForm({ ...form, bufferChannelId: channel.id })}>
+                    Use this
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">No channels are connected in Buffer yet. Connect the official Facebook Page in Buffer, then try again.</p>
+          )
+        ) : null}
+        <fieldset>
+          <span className="label">Posting mode</span>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {(
+              [
+                ["draft", "Buffer drafts", "Each approved post lands in Buffer as a draft for a final look there."],
+                ["schedule", "Schedule on the planned day", "Week-plan posts are scheduled for their day. Others still go in as drafts."],
+              ] as const
+            ).map(([value, title, hint]) => (
+              <label key={value} className={`cursor-pointer rounded-lg border p-3 text-sm ${form.postingMode === value ? "border-brand-500 bg-brand-50/60" : "border-stone-200"}`}>
+                <input type="radio" className="sr-only" name="mode" checked={form.postingMode === value} onChange={() => setForm({ ...form, postingMode: value })} />
+                <span className="font-semibold text-stone-900">{title}</span>
+                <span className="mt-0.5 block text-xs text-stone-500">{hint}</span>
+              </label>
             ))}
-          </ul>
-        </details>
-      ) : null}
-    </form>
-    <form onSubmit={onSubmit} className="space-y-4">
-      <h1 className="text-2xl font-semibold text-brand-900">Campaign profile</h1>
-      <label className="block">
-        <span className="label">Candidate name</span>
-        <input className="input" value={profile.candidateName} onChange={(event) => setProfile({ ...profile, candidateName: event.target.value })} required />
-      </label>
-      <label className="block">
-        <span className="label">Party</span>
-        <input className="input" value={profile.party} onChange={(event) => setProfile({ ...profile, party: event.target.value })} />
-      </label>
-      <label className="block">
-        <span className="label">Slogan</span>
-        <input className="input" value={profile.slogan} onChange={(event) => setProfile({ ...profile, slogan: event.target.value })} />
-      </label>
-      <label className="block">
-        <span className="label">Tone</span>
-        <textarea className="input min-h-20" value={profile.tone} onChange={(event) => setProfile({ ...profile, tone: event.target.value })} />
-      </label>
-      <label className="block">
-        <span className="label">Pledges, one per line</span>
-        <textarea className="input min-h-28" value={pledges} onChange={(event) => setPledges(event.target.value)} />
-      </label>
-      <label className="block">
-        <span className="label">Verified facts, one per line — only things you can prove</span>
-        <textarea className="input min-h-28" value={facts} onChange={(event) => setFacts(event.target.value)} />
-      </label>
-      <label className="block">
-        <span className="label">Facebook page</span>
-        <input className="input" value={profile.facebookPage ?? ""} onChange={(event) => setProfile({ ...profile, facebookPage: event.target.value || undefined })} />
-      </label>
-      {error ? <p className="text-sm text-red-700">{error}</p> : null}
-      {saved ? <p className="text-sm text-brand-800">{saved}</p> : null}
-      <button className="btn" type="submit">
-        Save profile
-      </button>
-    </form>
+          </div>
+        </fieldset>
+        {form.postingMode === "schedule" ? (
+          <label className="block w-40">
+            <span className="label">Post time (EAT)</span>
+            <input className="input" type="time" value={form.postTime} onChange={(e) => setForm({ ...form, postTime: e.target.value })} />
+          </label>
+        ) : null}
+        <button type="button" className="btn" onClick={save}>
+          Save publishing settings
+        </button>
+      </section>
+
+      <section className="card space-y-4">
+        <div>
+          <h2 className="text-base font-semibold text-stone-900">Candidate profile</h2>
+          <p className="mt-1 text-sm text-stone-500">
+            {profile.candidateName
+              ? `${profile.candidateName}${profile.alias ? ` (${profile.alias})` : ""} · ${profile.facts.length} sourced facts · imported ${formatWhen(profile.importedAt ?? undefined)}`
+              : "Not imported yet. Upload the research files to start."}
+          </p>
+        </div>
+        <form onSubmit={importResearch} className="grid gap-3 sm:grid-cols-3">
+          <label className="block">
+            <span className="label">Research (.md)</span>
+            <input className="block w-full text-xs" type="file" name="markdown" accept=".md,text/markdown,text/plain" />
+          </label>
+          <label className="block">
+            <span className="label">sources.json</span>
+            <input className="block w-full text-xs" type="file" name="sources" accept=".json,application/json" />
+          </label>
+          <label className="block">
+            <span className="label">user-decisions.json</span>
+            <input className="block w-full text-xs" type="file" name="decisions" accept=".json,application/json" />
+          </label>
+          <div className="sm:col-span-3">
+            <button type="submit" className="btn" disabled={importing}>
+              {importing ? "Importing…" : profile.candidateName ? "Re-import" : "Import"}
+            </button>
+          </div>
+        </form>
+
+        {rules ? (
+          <div className="rounded-lg bg-stone-50 px-3 py-2 text-xs text-stone-600">
+            <span className="font-semibold text-stone-700">Content rules: </span>
+            {[
+              rules.mentionParty ? null : "no party mentions",
+              rules.mentionGraceRelationship ? null : "no family-relationship mentions",
+              rules.quoteKavinMakavi ? null : "no staff spokesperson quotes",
+              rules.useWeeklyCitizenClaims ? "Weekly Citizen claims allowed with a cited link" : "no Weekly Citizen claims",
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </div>
+        ) : null}
+
+        {profile.facts.length ? (
+          <details>
+            <summary className="cursor-pointer text-sm font-semibold text-stone-800">Facts posts may use ({profile.facts.length})</summary>
+            <ul className="mt-2 divide-y divide-stone-100 text-sm">
+              {profile.facts.map((fact, i) => (
+                <li key={i} className="py-2">
+                  <p className="text-stone-800">{fact.text}</p>
+                  <p className="mt-0.5 text-xs text-stone-500">
+                    {fact.confidence ? `${fact.confidence} confidence · ` : ""}
+                    {fact.sourceUrls.map((url) => (
+                      <a key={url} href={url} target="_blank" rel="noreferrer" className="mr-2 text-brand-700 hover:underline">
+                        {hostOf(url)}
+                      </a>
+                    ))}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          </details>
+        ) : null}
+        {profile.withheld.length ? (
+          <details>
+            <summary className="cursor-pointer text-sm font-semibold text-stone-800">Withheld by the content rules ({profile.withheld.length})</summary>
+            <ul className="mt-2 space-y-1.5 text-xs text-stone-600">
+              {profile.withheld.map((item, i) => (
+                <li key={i}>
+                  {item.text} <span className="text-stone-400">({item.reason})</span>
+                </li>
+              ))}
+            </ul>
+          </details>
+        ) : null}
+        {profile.notes.length ? (
+          <details>
+            <summary className="cursor-pointer text-sm font-semibold text-stone-800">Unsourced notes, never used in posts ({profile.notes.length})</summary>
+            <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-stone-600">
+              {profile.notes.map((note, i) => (
+                <li key={i}>{note}</li>
+              ))}
+            </ul>
+          </details>
+        ) : null}
+      </section>
     </div>
   );
 }

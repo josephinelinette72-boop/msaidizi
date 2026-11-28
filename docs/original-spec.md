@@ -1,6 +1,4 @@
-## Build note
-
-Build this app with the **Grok runtime** in `docs/section-9.3-grok.md` (xAI Responses API, `grok-4.7`, `XAI_API_KEY`). It replaces §9.3 below, and you must also apply every knock-on edit listed in that file (§1, §2, §3, §9.1, §9.2, §9.4, §11, §13, §14). Wherever `docs/msaidizi-v2.md` differs from §9, follow the **Msaidizi v2** design. That covers the system prompt, the modes, the tools, the proposal-and-confirm writes, `check_compliance` and the run loop. Keep every guardrail from §8, §9.1 and §12. Keep the Claude Code skills and CLI path in §10–11 as well, because Grok Build reads `.claude/skills/` without any setup. The rest of this file is the owner's original spec, copied word for word.
+> **Superseded.** This is the owner's first build spec, kept for history. The current product is one main screen (news feed + weekly plan + approval queue) and Settings; see the README and `docs/outreach-setup.md`. The assistant chat, Studio, calendar, playbook, cases, groups, share pack and comment flagging described below were removed.
 
 ---
 

@@ -1,9 +1,6 @@
-import "server-only";
-import { checkCompliance } from "@/lib/compliance";
-import { BRIBERY_PHRASES, HOSTILE_OR_TARGETING_WORDS } from "@/lib/compliance-terms";
-import { getProfile } from "@/lib/store";
+import { BRIBERY_PHRASES, COMMUNITY_TERMS, HOSTILE_OR_TARGETING_WORDS } from "@/lib/compliance-terms";
 import { ruleViolations } from "@/lib/outreach/content-rules";
-import type { ComplianceResult } from "@/lib/types";
+import type { CampaignProfile, CheckResult } from "@/lib/types";
 
 /**
  * Outreach guardrails. These are heuristics that catch the obvious breaches before a human looks.
@@ -56,28 +53,46 @@ function windowAround(lower: string, term: string, size = 50) {
   return lower.slice(Math.max(0, m.index - size), m.index + term.length + size);
 }
 
-export interface OutreachCheck extends ComplianceResult {
+export interface OutreachCheck extends CheckResult {
   ok: boolean;
 }
 
-export interface CheckOptions {
-  /** Text already includes its source line and disclosure (the final text). */
-  platform?: "facebook" | "whatsapp" | "both";
-  purpose?: string;
+function hasPhone(text: string) {
+  const compact = text.replace(/[\s()-]/g, "");
+  return /(?:\+?254|0)7\d{8}/.test(compact) || /(?:^|\D)01\d{8}(?:\D|$)/.test(compact);
 }
 
 /** Checks text that will leave the console under the campaign's name. */
-export async function checkOutreachText(text: string, options: CheckOptions = {}): Promise<OutreachCheck> {
-  const base = await checkCompliance({
-    text,
-    language: "English",
-    platform: options.platform ?? "facebook",
-    purpose: options.purpose ?? "first comment",
-  });
-  const blocking = [...base.blocking];
-  const warnings = [...base.warnings];
+export function checkOutreachText(text: string, profile: CampaignProfile, body = text): OutreachCheck {
+  const blocking: string[] = [];
+  const warnings: string[] = [];
   const lower = text.toLowerCase();
-  const profile = await getProfile();
+
+  if (/\[PLACEHOLDER|\[TBD|\[INSERT/i.test(text)) blocking.push("A placeholder is still in the text.");
+  if (hasPhone(text.replace(/https?:\/\/\S+/gi, " "))) blocking.push("A phone number is in the text.");
+  for (const term of COMMUNITY_TERMS) {
+    const at = lower.indexOf(term.toLowerCase());
+    if (at < 0) continue;
+    const near = lower.slice(Math.max(0, at - 48), at + term.length + 48);
+    if (HOSTILE_OR_TARGETING_WORDS.some((word) => near.includes(word.toLowerCase()))) {
+      blocking.push("A community term appears next to hostile or targeting language.");
+      break;
+    }
+  }
+  const results = /\b(election|poll|ballot)\s+results?\b/i.test(text) || /\bresults?\s+(show|showed|are|were|will be|prove)\b/i.test(text);
+  if ((/\bIEBC\b/i.test(text) || results) && !/https?:\/\/\S+|\bsource\s*:/i.test(text)) {
+    blocking.push("Mentions IEBC or results without a source.");
+  }
+  const words = body.trim() ? body.trim().split(/\s+/).length : 0;
+  if (words > 120) warnings.push(`Post is ${words} words. Facebook posts work best under 120.`);
+  if (/\b(boost(?:ed|ing)? (?:this|the|our|a) post|paid (?:ad|ads|promotion|post)|advertisements?|advertising|adverts?|sponsored (?:post|ad|ads|content)|facebook ads?|meta ads?)\b/i.test(text)) {
+    warnings.push('Mentions a boost, ad or sponsorship. Needs Meta political-ad authorization and a "Paid for by" line.');
+  }
+  if (/\b(child|children|kid|kids|minor|minors|mtoto|watoto)\b/i.test(body)) warnings.push("Mentions children. Any photo needs guardian consent.");
+  const known = [...(profile.facts ?? []).map((fact) => fact.text), ...profile.verifiedFacts].join("\n");
+  const numbers = body.replace(/https?:\/\/\S+/gi, " ").replace(/\b\d{1,2}:\d{2}\b/g, " ").match(/\b\d[\d,]{1,}\b/g) ?? [];
+  const unseen = [...new Set(numbers)].filter((value) => !known.includes(value) && !known.includes(value.replace(/,/g, "")));
+  if (unseen.length) warnings.push(`Check this number against the source: ${unseen.join(", ")}.`);
 
   // The campaign's own content decisions (party, family relationship, named spokesperson). Links are ignored.
   const prose = text.replace(/https?:\/\/\S+/gi, " ");
@@ -157,16 +172,3 @@ export function composeFinalText(input: { body: string; sourceUrls: string[]; ca
   parts.push(disclosureLine(input.candidateName));
   return parts.join("\n\n");
 }
-
-export function shareFooter(candidateName: string): string {
-  return `From the ${candidateName} campaign share pack.`;
-}
-
-export function composeShareText(input: { text: string; sourceUrls: string[]; candidateName: string }): string {
-  const parts = [input.text.trim()];
-  if (input.sourceUrls.length) parts.push(input.sourceUrls.map((url) => `Source: ${url}`).join("\n"));
-  parts.push(shareFooter(input.candidateName));
-  return parts.join("\n\n");
-}
-
-export { VOLUNTEER_RULES_TEXT as VOLUNTEER_RULES } from "@/lib/outreach/volunteer-rules";

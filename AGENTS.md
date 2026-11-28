@@ -10,4 +10,4 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 # Msaidizi
 
-This repo is the Kisumu Central Campaign Console. Read `.claude/campaign-guide.md` before drafting or touching campaign records. Do not write `data/**` directly. Use `npm run -s campaign`. Project hooks in `.grok/hooks/` block those writes after `/hooks-trust`.
+This repo is the Kisumu Central campaign console: a news feed, a weekly content plan and one approval queue that feeds the official Facebook Page through Buffer. Do not write `data/**` directly; use the console or `npm run -s campaign`. Project hooks in `.grok/hooks/` block those writes after `/hooks-trust`. Every post must cite a source, pass `src/lib/outreach/guardrails.ts`, and be approved by a person.

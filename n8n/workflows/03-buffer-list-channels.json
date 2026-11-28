@@ -98,7 +98,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const ctx = $('Build channels query').all().map((i) => i.json);\nconst rows = [];\n$input.all().forEach((it, idx) => {\n  const list = (it.json.data && it.json.data.channels) || [];\n  for (const c of list) rows.push({ json: { organization: (ctx[idx] || {}).organizationName, channelId: c.id, name: c.name, service: c.service } });\n});\nif (!rows.length) throw new Error('No channels found. Connect your Facebook Page in Buffer first.');\nreturn rows; // copy the channelId of your Facebook Page into BUFFER_CHANNEL_ID in n8n/.env"
+        "jsCode": "const ctx = $('Build channels query').all().map((i) => i.json);\nconst rows = [];\n$input.all().forEach((it, idx) => {\n  const list = (it.json.data && it.json.data.channels) || [];\n  for (const c of list) rows.push({ json: { organization: (ctx[idx] || {}).organizationName, channelId: c.id, name: c.name, service: c.service } });\n});\nif (!rows.length) throw new Error('No channels found. Connect your Facebook Page in Buffer first.');\nreturn rows; // paste the channelId of your Facebook Page into the console's Settings page"
       },
       "id": "48724934-2cd6-5631-8fe0-554036778fd3",
       "name": "Channels table",

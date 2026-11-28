@@ -1,6 +1,5 @@
 import "server-only";
 import { ZodError } from "zod";
-import { formatIssues } from "@/lib/schemas";
 
 export async function readBody(request: Request): Promise<unknown> {
   try {
@@ -8,6 +7,10 @@ export async function readBody(request: Request): Promise<unknown> {
   } catch {
     return null;
   }
+}
+
+export function formatIssues(error: ZodError): string {
+  return error.issues.map((issue) => (issue.path.length ? `${issue.path.join(".")}: ${issue.message}` : issue.message)).join(", ");
 }
 
 export function fail(error: unknown, status = 400): Response {

@@ -1,0 +1,248 @@
+{
+  "name": "Msaidizi - Buffer push (approved posts)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 10
+            }
+          ]
+        }
+      },
+      "id": "1c321ad8-fa73-57f6-a9a4-8239b8db1f74",
+      "name": "Every 10 minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "b105250c-7b99-5c91-a7af-c966b3a59091",
+      "name": "Run now (manual)",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.CONSOLE_URL }}/api/n8n/outbox",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.INGEST_TOKEN }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "23ee368b-40c6-50d2-aaeb-fa4f74f530c9",
+      "name": "Fetch approved posts",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const posts = Array.isArray($json.posts) ? $json.posts : [];\nreturn posts.map((p) => ({ json: p })); // empty list = nothing approved right now, the workflow ends quietly"
+      },
+      "id": "767c995a-fe13-506b-9ae6-c2de0feedae5",
+      "name": "Split posts",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Only approved posts ever reach this point (the console enforces that and re-checks each one).\n// The console decides channel and mode from its Settings page:\n//   mode 'draft'    -> saved in Buffer as a DRAFT, a person publishes it from Buffer\n//   mode 'schedule' -> scheduled in Buffer for dueAt (the planned day at the Settings post time, EAT)\n// BUFFER_CHANNEL_ID in n8n/.env is only a fallback for when the console has no channel set.\nconst out = [];\nfor (const p of $input.all().map((i) => i.json)) {\n  const channelId = p.channelId || $env.BUFFER_CHANNEL_ID;\n  if (!channelId) throw new Error('No Buffer channel: set it on the console Settings page (or BUFFER_CHANNEL_ID in n8n/.env).');\n  const input = { text: p.text, channelId, schedulingType: 'automatic', aiAssisted: true };\n  let mode = 'draft';\n  if (p.mode === 'schedule' && p.dueAt) {\n    mode = 'schedule';\n    input.mode = 'customScheduled';\n    input.dueAt = p.dueAt;\n  } else {\n    input.mode = 'addToQueue';\n    input.saveToDraft = true;\n  }\n  const query = 'mutation CreatePost($input: CreatePostInput!) { createPost(input: $input) { __typename ... on PostActionSuccess { post { id } } ... on MutationError { message } } }';\n  out.push({ json: { consolePostId: p.id, mode, payload: { query, variables: { input } } } });\n}\nreturn out;"
+      },
+      "id": "b58f0d64-05df-5f5d-b89c-142fcf428d84",
+      "name": "Build Buffer request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.buffer.com",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.BUFFER_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.payload) }}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "id": "f0474b87-d229-5da9-9a00-29a1662247df",
+      "name": "Buffer createPost",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        100
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// One result per post, in the same order they were sent. Never throws: failures are reported back to the console.\nconst ctx = $('Build Buffer request').all().map((i) => i.json);\nreturn $input.all().map((it, idx) => {\n  const c = ctx[idx] || {};\n  const j = it.json || {};\n  const created = j.data && j.data.createPost;\n  let result;\n  if (created && created.post && created.post.id) result = { ok: true, bufferPostId: String(created.post.id), mode: c.mode || 'draft' };\n  else {\n    const msg = (created && created.message) || (Array.isArray(j.errors) && j.errors.map((e) => e.message).join('; ')) || (j.error && (j.error.message || JSON.stringify(j.error))) || 'Buffer returned no post id';\n    result = { ok: false, error: String(msg).slice(0, 900) };\n  }\n  return { json: { consolePostId: c.consolePostId, result } };\n});"
+      },
+      "id": "6d11318b-71db-5275-8af8-8f79766fdfe6",
+      "name": "Interpret Buffer result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CONSOLE_URL }}/api/n8n/outbox/{{ $json.consolePostId }}/result",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.INGEST_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.result) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "f9bef8f3-9794-5efd-894a-98938bb82f15",
+      "name": "Report to console",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1440,
+        100
+      ]
+    }
+  ],
+  "connections": {
+    "Every 10 minutes": {
+      "main": [
+        [
+          {
+            "node": "Fetch approved posts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run now (manual)": {
+      "main": [
+        [
+          {
+            "node": "Fetch approved posts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch approved posts": {
+      "main": [
+        [
+          {
+            "node": "Split posts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split posts": {
+      "main": [
+        [
+          {
+            "node": "Build Buffer request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Buffer request": {
+      "main": [
+        [
+          {
+            "node": "Buffer createPost",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buffer createPost": {
+      "main": [
+        [
+          {
+            "node": "Interpret Buffer result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Interpret Buffer result": {
+      "main": [
+        [
+          {
+            "node": "Report to console",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Africa/Nairobi"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}
